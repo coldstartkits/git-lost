@@ -1,5 +1,7 @@
 # git-lost
 
+![tests](https://github.com/coldstartkits/git-lost/actions/workflows/tests.yml/badge.svg)
+
 Did that reset, rebase or deleted branch just eat a commit? Find it, and get the exact command that brings it back. Read-only, one file, nothing to install.
 
 For anyone who has typed `git reset --hard` and then realised they meant `--soft`, deleted the branch with the good work on it, or dropped a stash a minute too early. You want the commit back, not a lecture about reflog syntax.
@@ -67,7 +69,7 @@ python3 -m unittest discover -s tests
 
 23 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
 
-Requires Python 3.6 or newer and `git`. No dependencies, no build step.
+Requires Python 3.8 or newer and `git`. No dependencies, no build step.
 
 ## Licence
 

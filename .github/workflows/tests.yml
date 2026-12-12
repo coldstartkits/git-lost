@@ -6,7 +6,9 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # 22.04 rather than -latest so both interpreter versions are actually
+    # published for the image; the newest image no longer ships 3.8.
+    runs-on: ubuntu-22.04
     strategy:
       matrix:
         python-version: ["3.8", "3.12"]
@@ -15,5 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: show the interpreter
+        run: python --version
       - name: run the tests
         run: python -m unittest discover -s tests -v

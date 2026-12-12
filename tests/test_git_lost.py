@@ -1,0 +1,273 @@
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import git_lost  # noqa: E402
+
+# A fixed identity and a clean global config, so the tests do not depend on
+# whoever runs them having git set up.
+ENV = dict(os.environ)
+ENV.update({
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_SYSTEM": os.devnull,
+})
+
+OLD = "2026-12-01T10:00:00+0000"
+RECENT = "2026-12-10T10:00:00+0000"
+
+
+class RepoCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(self.repo)
+        self.git("init", "-b", "main")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def git(self, *args, date=None):
+        env = dict(ENV)
+        if date:
+            env["GIT_AUTHOR_DATE"] = date
+            env["GIT_COMMITTER_DATE"] = date
+        done = subprocess.run(["git", "-C", self.repo] + list(args), env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def commit(self, name, message, date=RECENT):
+        with open(os.path.join(self.repo, name), "a", encoding="utf-8") as handle:
+            handle.write(message + "\n")
+        self.git("add", name)
+        self.git("commit", "-m", message, date=date)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def run_tool(self, *args):
+        """Run main() and return (exit code, stdout)."""
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = git_lost.main(["git_lost.py"] + list(args))
+        return code, buffer.getvalue()
+
+
+class CleanRepository(RepoCase):
+    def test_repository_with_nothing_lost_exits_zero(self):
+        self.commit("a.txt", "first")
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("Nothing lost", out)
+
+    def test_empty_repository_is_not_an_error(self):
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("no commits yet", out)
+
+    def test_commit_reachable_from_a_tag_is_not_lost(self):
+        self.commit("a.txt", "first")
+        self.commit("a.txt", "second")
+        self.git("tag", "keep-me")
+        self.git("reset", "--hard", "HEAD~1")
+        result = git_lost.find(self.repo)
+        self.assertEqual(result["lost_commits"], [])
+
+    def test_reading_a_repository_changes_nothing(self):
+        self.commit("a.txt", "first")
+        self.commit("a.txt", "second")
+        self.git("reset", "--hard", "HEAD~1")
+        before = (self.git("for-each-ref"), self.git("status", "--porcelain"))
+        git_lost.find(self.repo)
+        self.run_tool(self.repo, "--json")
+        after = (self.git("for-each-ref"), self.git("status", "--porcelain"))
+        self.assertEqual(before, after)
+
+
+class LostCommits(RepoCase):
+    def test_reset_hard_reports_the_commit_it_threw_away(self):
+        self.commit("a.txt", "first")
+        lost = self.commit("a.txt", "the one I reset away")
+        self.git("reset", "--hard", "HEAD~1")
+
+        result = git_lost.find(self.repo)
+        shas = [row["sha"] for row in result["lost_commits"]]
+        self.assertIn(lost, shas)
+        row = result["lost_commits"][shas.index(lost)]
+        self.assertEqual(row["subject"], "the one I reset away")
+        self.assertEqual(row["kind"], "commit")
+        self.assertTrue(row["reflog"])
+        self.assertIn(lost, row["restore"])
+        self.assertTrue(row["restore"].startswith("git branch recover/"))
+
+    def test_lost_commit_exits_one(self):
+        self.commit("a.txt", "first")
+        self.commit("a.txt", "second")
+        self.git("reset", "--hard", "HEAD~1")
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn("second", out)
+
+    def test_commit_from_a_deleted_branch_is_found(self):
+        self.commit("a.txt", "first")
+        self.git("checkout", "-b", "feature")
+        lost = self.commit("feature.txt", "work on a branch I deleted")
+        self.git("checkout", "main")
+        self.git("branch", "-D", "feature")
+
+        result = git_lost.find(self.repo)
+        self.assertIn(lost, [row["sha"] for row in result["lost_commits"]])
+
+    def test_newest_lost_commit_comes_first(self):
+        self.commit("a.txt", "base")
+        older = self.commit("a.txt", "older loss", date=OLD)
+        newer = self.commit("a.txt", "newer loss", date=RECENT)
+        self.git("reset", "--hard", "HEAD~2")
+
+        result = git_lost.find(self.repo)
+        order = [row["sha"] for row in result["lost_commits"]]
+        self.assertEqual(order[:2], [newer, older])
+
+    def test_limit_truncates_and_says_so(self):
+        self.commit("a.txt", "base")
+        for index in range(3):
+            self.commit("a.txt", "lost %d" % index)
+        self.git("reset", "--hard", "HEAD~3")
+
+        result = git_lost.find(self.repo, limit=2)
+        self.assertEqual(len(result["lost_commits"]), 2)
+        self.assertTrue(result["truncated"])
+
+    def test_since_keeps_recent_and_drops_old(self):
+        self.commit("a.txt", "base", date=OLD)
+        old_loss = self.commit("a.txt", "lost last month", date=OLD)
+        recent_loss = self.commit("a.txt", "lost this week", date=RECENT)
+        self.git("reset", "--hard", "HEAD~2")
+
+        result = git_lost.find(self.repo, since=datetime(2026, 12, 5, tzinfo=timezone.utc))
+        shas = [row["sha"] for row in result["lost_commits"]]
+        self.assertIn(recent_loss, shas)
+        self.assertNotIn(old_loss, shas)
+
+
+class Stashes(RepoCase):
+    def test_dropped_stash_is_found_with_the_command_to_apply_it(self):
+        self.commit("a.txt", "base")
+        with open(os.path.join(self.repo, "a.txt"), "a", encoding="utf-8") as handle:
+            handle.write("work I stashed\n")
+        self.git("stash", "push", "-q")
+        self.git("stash", "drop", "-q")
+
+        result = git_lost.find(self.repo)
+        stashes = [row for row in result["lost_commits"] if row["kind"] == "stash"]
+        self.assertEqual(len(stashes), 1)
+        self.assertTrue(stashes[0]["restore"].startswith("git stash apply "))
+
+    def test_stash_helper_commits_are_not_listed(self):
+        self.commit("a.txt", "base")
+        with open(os.path.join(self.repo, "a.txt"), "a", encoding="utf-8") as handle:
+            handle.write("staged change\n")
+        self.git("stash", "push", "-q")
+        self.git("stash", "drop", "-q")
+
+        result = git_lost.find(self.repo)
+        subjects = [row["subject"] for row in result["lost_commits"]]
+        self.assertFalse([s for s in subjects if s.startswith("index on ")])
+        self.assertFalse([s for s in subjects if s.startswith("untracked files on ")])
+
+
+class LooseBlobs(RepoCase):
+    def test_content_staged_then_reset_is_reported(self):
+        self.commit("a.txt", "base")
+        with open(os.path.join(self.repo, "draft.txt"), "w", encoding="utf-8") as handle:
+            handle.write("a draft I staged and then reset away\n")
+        self.git("add", "draft.txt")
+        self.git("reset", "--hard")
+
+        result = git_lost.find(self.repo)
+        self.assertGreaterEqual(result["dangling_blobs"]["count"], 1)
+        example = result["dangling_blobs"]["examples"][0]
+        self.assertEqual(example["size"], len("a draft I staged and then reset away\n"))
+        body = self.git("cat-file", "-p", example["sha"])
+        self.assertIn("a draft I staged", body)
+
+    def test_blobs_do_not_make_a_clean_repository_exit_one(self):
+        self.commit("a.txt", "base")
+        with open(os.path.join(self.repo, "draft.txt"), "w", encoding="utf-8") as handle:
+            handle.write("staged then reset\n")
+        self.git("add", "draft.txt")
+        self.git("reset", "--hard")
+
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 0)
+        self.assertIn("git cat-file -p", out)
+
+
+class Arguments(RepoCase):
+    def test_not_a_repository_exits_two(self):
+        code, _ = self.run_tool(self.tmp)
+        self.assertEqual(code, 2)
+
+    def test_bad_since_exits_two(self):
+        self.commit("a.txt", "first")
+        code, _ = self.run_tool(self.repo, "--since", "5x")
+        self.assertEqual(code, 2)
+
+    def test_bad_limit_exits_two(self):
+        self.commit("a.txt", "first")
+        code, _ = self.run_tool(self.repo, "--limit", "many")
+        self.assertEqual(code, 2)
+
+    def test_unknown_option_exits_two(self):
+        code, _ = self.run_tool(self.repo, "--restore-everything")
+        self.assertEqual(code, 2)
+
+    def test_help_exits_zero(self):
+        code, out = self.run_tool("--help")
+        self.assertEqual(code, 0)
+        self.assertIn("git-lost", out)
+
+    def test_json_output_has_the_documented_shape(self):
+        self.commit("a.txt", "first")
+        self.commit("a.txt", "second")
+        self.git("reset", "--hard", "HEAD~1")
+
+        code, out = self.run_tool(self.repo, "--json")
+        self.assertEqual(code, 1)
+        import json
+        payload = json.loads(out)
+        self.assertEqual(sorted(payload), ["branch", "dangling_blobs", "error", "lost_commits",
+                                           "reachable_commits", "repo", "truncated"])
+        row = payload["lost_commits"][0]
+        for field in ("sha", "short", "date", "subject", "kind", "reflog", "restore"):
+            self.assertIn(field, row)
+
+
+class SinceParsing(unittest.TestCase):
+    def test_relative_units(self):
+        now = datetime.now(timezone.utc)
+        for spec, seconds in (("90s", 90), ("30m", 1800), ("2h", 7200), ("3d", 259200), ("2w", 1209600)):
+            parsed = git_lost.parse_since(spec)
+            self.assertAlmostEqual((now - parsed).total_seconds(), seconds, delta=5)
+
+    def test_absolute_date(self):
+        parsed = git_lost.parse_since("2026-12-01")
+        self.assertEqual(parsed, datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+    def test_junk_raises(self):
+        for spec in ("5x", "yesterday", "12/01/2026", ""):
+            with self.assertRaises(ValueError):
+                git_lost.parse_since(spec)
+
+
+if __name__ == "__main__":
+    unittest.main()

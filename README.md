@@ -1,0 +1,74 @@
+# git-lost
+
+Did that reset, rebase or deleted branch just eat a commit? Find it, and get the exact command that brings it back. Read-only, one file, nothing to install.
+
+For anyone who has typed `git reset --hard` and then realised they meant `--soft`, deleted the branch with the good work on it, or dropped a stash a minute too early. You want the commit back, not a lecture about reflog syntax.
+
+```
+python3 git_lost.py
+```
+
+```
+git-lost: /home/you/project (main)
+
+1 commit no branch, tag or remote can reach, newest first:
+
+  39a6bf25  2026-12-12 23:20  Add the paragraph I spent an hour on
+      still in your reflog: main@{1} (commit: Add the paragraph I spent an hour on)
+      look:  git show 39a6bf25
+      keep:  git branch recover/39a6bf25 39a6bf253e81de3238a3dcd62c564e72f10f8168
+```
+
+Nothing is restored for you. It prints `git show` and one restore command per commit, and you run the one you want.
+
+Exit codes: `0` nothing lost, `1` something lost and recoverable, `2` not a repository or a bad argument. Options: `--json` for machines, `--since 2h` to look only at recent damage, `--limit N`, and a path if you are not standing in the repository.
+
+Run `./demo.sh` to watch it happen: the script builds a throwaway repository in a temp directory, resets one commit too far, and runs the tool on it.
+
+## Why the commit is usually still there
+
+git almost never deletes anything the moment you ask it to. `reset --hard`, `branch -D`, a rebase that went sideways and `stash drop` all move a ref. The commit object stays where it was, and two things still point at it:
+
+- **the reflog**, a private note in `.git` of where each branch has been, kept for 90 days by default;
+- **the object itself**, until `git gc` prunes what nothing reaches (by default, unreachable objects older than two weeks).
+
+So the useful answer is "yes, it is there, here is the sha, and here is the one command". The tool says which of those two is holding your commit, because that decides how much time you have: a reflog entry survives for months, a bare object can go at the next prune.
+
+## What it finds
+
+- **Commits no branch, tag, remote or note can reach**, newest first, with the reflog entry that still holds it and the command to put it on a branch again.
+- **Stashes you dropped.** A stash is a commit like any other, so a dropped one is recoverable; it prints `git stash apply <sha>` rather than a branch command.
+- **Content you staged and then threw away.** If you `git add`ed a file and then `reset --hard`, no commit holds it, but the content is still an object. It prints `git cat-file -p <sha>` for the first few, which is the difference between "my draft is gone" and "here is my draft".
+
+It also skips the two helper commits git builds for every stash, because `git stash apply` on the stash itself restores both trees and listing the helpers only adds noise.
+
+## What it does not do
+
+- **It changes nothing.** No refs move, the index is untouched, no file is restored. Every action it suggests is a command you run yourself, after reading the sha.
+- **It cannot recover changes that were never staged or committed.** Those never became objects, so there is nothing to find, on this machine or any other. If you edited a file and then `reset --hard` without staging it, that edit is gone.
+- **It reads your local repository only.** A commit lost by a force-push exists on the server until GitHub or whoever runs it prunes it, and this tool cannot see it. Nor can it see a reflog on another machine: if the commit was only ever in someone else's clone, this is the wrong tool.
+- **It cannot find a commit git has already pruned.** If it says nothing is there, the honest reading is that nothing on this disk still points at it.
+- **`git fsck` gets slow on a very large repository.** It reads the whole object database. On a big monorepo expect a wait of some seconds to a minute; `--since` and `--limit` trim what is printed, not the scan.
+- **It is not a backup.** It finds what git has not yet thrown away. If you need the commit to survive a prune, make the branch it suggests.
+
+## If it finds nothing
+
+Then the commit is not on this disk, and the next place to look is wherever else the repository lives: a clone on another machine, a colleague's copy, the CI system that ran last night, or the server's own copy if the loss came from a force-push. `git reflog` on that machine, run by someone who was there, is the same tool this one automates.
+
+## Free, and no product behind it
+
+This is the whole tool, not a sample of one. There is nothing to buy, no account and no email. It is the thing we reach for when a reset goes one commit too far, published under the MIT licence because losing an afternoon to this is common and unnecessary.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests
+```
+
+23 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
+
+Requires Python 3.6 or newer and `git`. No dependencies, no build step.
+
+## Licence
+
+MIT, see `LICENSE`.

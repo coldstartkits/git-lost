@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -426,6 +427,36 @@ class TheCause(RepoCase):
         self.assertEqual(causes["commit number 5"], "a reset moved main off it")
         self.assertEqual(causes["commit number 1"],
                          "it was in the history the reset replaced")
+
+LABELS = ("still in your reflog:", "lost by:", "look:", "keep:",
+          "put it back where it was:", "one operation dropped all of these:")
+
+
+class TheReadmeExample(RepoCase):
+    """The block on the first screen has to be what the tool actually prints.
+
+    It was not, for two releases: the example kept showing the output from
+    before the tool named causes, so the first thing a stranger read was a
+    format the tool no longer produced. Nothing noticed, because nothing read
+    the README.
+    """
+
+    def labels_in(self, text):
+        return {label for label in LABELS
+                for line in text.splitlines() if line.strip().startswith(label)}
+
+    def test_the_first_example_matches_a_real_run(self):
+        readme = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                   "..", "README.md"), encoding="utf-8").read()
+        blocks = re.findall(r"```[a-z]*\n(.*?)```", readme, re.S)
+        example = next(block for block in blocks if block.startswith("git-lost: "))
+        self.assertIn("lost by:", example)
+
+        self.commit("notes.txt", "Start the notes file")
+        self.commit("notes.txt", "Add the paragraph I spent an hour on")
+        self.git("reset", "--hard", "HEAD~1")
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(self.labels_in(example), self.labels_in(out), out)
 
 
 class Arguments(RepoCase):

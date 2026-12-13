@@ -15,13 +15,16 @@ git-lost: /home/you/project (main)
 
 1 commit no branch, tag or remote can reach, newest first:
 
-  39a6bf25  2026-12-12 23:20  Add the paragraph I spent an hour on
+  43d6fcd6  2026-12-12 22:22  Add the paragraph I spent an hour on
       still in your reflog: main@{1} (commit: Add the paragraph I spent an hour on)
-      look:  git show 39a6bf25
-      keep:  git branch recover/39a6bf25 39a6bf253e81de3238a3dcd62c564e72f10f8168
+      lost by: a reset moved main off it
+               main@{0}: reset: moving to HEAD~1
+      look:  git show 43d6fcd6
+      keep:  git branch recover/43d6fcd6 43d6fcd64be37131b951063a26b883e77a19f3d6
+             put it back where it was: git reset --hard 43d6fcd6   (this also drops every commit you made after it)
 ```
 
-Nothing is restored for you. It prints `git show` and one restore command per commit, and you run the one you want.
+Nothing is restored for you. It prints `git show`, the operation that dropped the commit where the reflog proves one, and one restore command per commit, and you run the one you want.
 
 Exit codes: `0` nothing lost, `1` something lost and recoverable, `2` not a repository or a bad argument. Options: `--json` for machines, `--since 2h` to look only at recent damage, `--limit N`, and a path if you are not standing in the repository.
 
@@ -92,7 +95,7 @@ This is the whole tool, not a sample of one. There is nothing to buy, no account
 python3 -m unittest discover -s tests
 ```
 
-40 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Thirteen of them lose commits each of the five named ways, or the cases that must produce no cause, and check the cause that comes back, including the commit that has no reflog entry of its own. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
+41 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Thirteen of them lose commits each of the five named ways, or the cases that must produce no cause, and check the cause that comes back, including the commit that has no reflog entry of its own. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
 
 Requires Python 3.8 or newer and `git`. No dependencies, no build step.
 

@@ -111,3 +111,17 @@ Changed:
 - The performance line is measured again rather than remembered: 1,980 commits with 20 lost takes about 0.08 seconds.
 
 40 tests, unchanged.
+
+## v1.2.2 - 2026-12-13
+
+The first screen shows what the tool prints, and a test now keeps it that way.
+
+Fixed:
+
+- The example block at the top of the README was the output from before the tool named causes, so for two releases the first thing a stranger read was a format the tool no longer produced. It is a real run again, with the cause and the reflog line under it.
+
+Added:
+
+- A test that pulls the first example out of the README and compares the lines it shows with a real run of the same scenario, so the block cannot drift from the tool again. Checked that it has teeth by removing the cause line from the example: it fails.
+
+- 41 tests, up from 40.

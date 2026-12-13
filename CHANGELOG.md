@@ -31,3 +31,19 @@ Added:
 - A test class that takes the restore command the tool prints, splits it with `shlex`, runs it in the throwaway repository, and checks the work is back: the commit removed by `reset --hard`, the deleted branch, the dropped stash. Before this, the tests compared the printed command with an expected string, so a command with the right shape and the wrong commit in it would have passed. Checked that they have teeth by truncating the commit hash in the printed command: the suite fails.
 
 - 27 tests, up from 24.
+
+## v1.1.0 - 2026-12-13
+
+It now says what you did to lose the commit, and only when the reflog says so.
+
+Added:
+
+- A cause line for each lost commit: a reset, an amend, a rebase, a branch force-moved off it, or a history rewrite. The reflog records the value a ref had after each operation, so the operation that abandoned a commit is the entry above the one that still names it. That is read from the file rather than inferred from the shape of the commit.
+
+- Where the reflog cannot tell, it says nothing. A commit dropped in the middle of a rebase has no entry of its own, because the branch moved once at the end; for those the tool says it was in the history a rebase replaced, which is true, and does not claim the rebase dropped it.
+
+- Advice that fits the cause, printed only where it is certain. The branch command is still printed every time, because it is always safe. `git reset --hard` appears for a reset with the warning that it drops everything after; a rebase gets a warning to check whether it was replayed rather than a cherry-pick that might duplicate the work.
+
+- Six tests, each losing a commit a different way in a real repository and checking the cause that comes back, including the case that must produce none. Checked that they have teeth by disabling the reset rule: the reset test fails.
+
+- 33 tests, up from 27.

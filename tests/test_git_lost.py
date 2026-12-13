@@ -276,6 +276,70 @@ class TheRestoreCommandWorks(RepoCase):
             self.assertIn("work I stashed", handle.read())
 
 
+class TheCause(RepoCase):
+    """What the tool says you did to lose the commit.
+
+    The reflog records the value a ref had after each operation, so the
+    operation that abandoned a commit is the entry above the one that still
+    names it. That is a fact in the file. Where there is no such entry the tool
+    has to say nothing: naming a likely cause is worse than naming none.
+    """
+
+    def cause_of(self, sha):
+        result = git_lost.find(self.repo)
+        for row in result["lost_commits"]:
+            if row["sha"] == sha:
+                return row["cause"]
+        return "not listed"
+
+    def test_a_reset_is_named(self):
+        self.commit("a.txt", "first")
+        lost = self.commit("b.txt", "the paragraph I spent an hour on")
+        self.git("reset", "--hard", "HEAD~1")
+        self.assertEqual(self.cause_of(lost), "a reset moved main off it")
+
+    def test_an_amend_is_named(self):
+        lost = self.commit("a.txt", "before amend")
+        self.git("commit", "--amend", "-m", "after amend", date=RECENT)
+        self.assertEqual(self.cause_of(lost), "main was amended on top of it")
+
+    def test_a_rebase_is_named(self):
+        self.commit("a.txt", "first")
+        dropped = self.commit("b.txt", "the one the rebase drops")
+        tip = self.commit("c.txt", "third")
+        self.git("rebase", "--onto", "HEAD~2", "HEAD~1")
+        self.assertEqual(self.cause_of(tip), "a rebase of main left it behind")
+        # The middle commit has no reflog entry of its own: the branch moved
+        # once, at the end. Being inside the history that rebase replaced is
+        # all the reflog can say, so that is all the tool says.
+        self.assertEqual(self.cause_of(dropped), "it was in the history a rebase replaced")
+
+    def test_a_commit_lost_without_a_reflog_entry_gets_no_cause(self):
+        self.commit("a.txt", "on main")
+        self.git("checkout", "-q", "--detach")
+        orphan = self.commit("b.txt", "made on a detached head")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.cause_of(orphan), None)
+
+    def test_the_cause_is_printed_above_the_command(self):
+        lost = self.commit("a.txt", "the only commit")
+        self.git("commit", "--amend", "-m", "renamed", date=RECENT)
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn("lost by: main was amended on top of it", out)
+        self.assertIn("git diff %s HEAD" % lost[:8], out)
+
+    def test_a_rebase_advice_does_not_tell_you_to_reapply_blindly(self):
+        self.commit("a.txt", "first")
+        dropped = self.commit("b.txt", "the one the rebase drops")
+        self.commit("c.txt", "third")
+        self.git("rebase", "--onto", "HEAD~2", "HEAD~1")
+        code, out = self.run_tool(self.repo)
+        self.assertIn("check", out)
+        self.assertIn("history a rebase replaced", out)
+        self.assertNotIn("cherry-pick %s" % dropped[:8], out)
+
+
 class Arguments(RepoCase):
     def test_not_a_repository_exits_two(self):
         code, _ = self.run_tool(self.tmp)

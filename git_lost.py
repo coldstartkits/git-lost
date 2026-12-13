@@ -94,6 +94,105 @@ def reflog_entries(root):
     return seen
 
 
+CAUSE_RULES = [
+    ("reset", re.compile(r"^reset: moving to"),
+     "a reset moved %s off it"),
+    ("amend", re.compile(r"^commit \(amend\)"),
+     "%s was amended on top of it"),
+    ("rebase", re.compile(r"^rebase \(finish\)|^rebase \(pick\)|^pull --rebase|^rebase -i"),
+     "a rebase of %s left it behind"),
+    ("force", re.compile(r"^branch: Reset to|^branch: Created from"),
+     "%s was force-moved off it"),
+    ("rewrite", re.compile(r"^filter-branch:|^filter-repo:"),
+     "a history rewrite of %s dropped it"),
+]
+
+# What to do about it, once the reflog has said which operation it was. The
+# first line is always the branch command the tool already prints, because
+# putting the commit back on a branch is the one move that is always right.
+# The second line is only printed for causes where it is certain.
+CAUSE_ADVICE = {
+    "reset": "put it back where it was: git reset --hard {short}   "
+             "(this also drops every commit you made after it)",
+    "amend": "see what changed in the amend: git diff {short} HEAD",
+    "rebase": "a rebase usually replays the commit as a new one, so check "
+              "git show {short} against your history before you reapply it",
+    "force": "put it back where it was: git branch {ref} {short}",
+    "rewrite": "a history rewrite keeps the old commit only until the next prune; "
+               "branch it now if you want it",
+}
+
+
+def reflog_sequence(root):
+    """ref -> [(index, sha, message)] oldest first, for every reflog in the repo."""
+    code, out, _ = git(root, "reflog", "--all",
+                       "--format=%H" + FIELD + "%gd" + FIELD + "%gs")
+    seq = {}
+    if code != 0:
+        return seq
+    for line in out.splitlines():
+        parts = line.split(FIELD)
+        if len(parts) != 3:
+            continue
+        sha, selector, message = parts
+        match = re.match(r"(.+)@\{(\d+)\}$", selector)
+        if not match:
+            continue
+        seq.setdefault(match.group(1), []).append((int(match.group(2)), sha, message))
+    for ref in seq:
+        seq[ref].sort()
+    return seq
+
+
+def loss_causes(sequence):
+    """sha -> [cause] for the operation that moved a ref off that commit.
+
+    A reflog entry records the value a ref had after an operation, so the
+    operation that abandoned a commit is the entry *above* the one that still
+    names it. That is a fact in the file, not an inference: either there is an
+    entry that moved the ref off this commit, and its message says what it was,
+    or there is not, and this says nothing rather than guessing.
+    """
+    found = {}
+    for ref, entries in sequence.items():
+        # Index 0 is the newest value, so each entry is the operation that
+        # replaced the one after it.
+        for newer, older in zip(entries, entries[1:]):
+            _, old_sha, _ = older
+            new_index, new_sha, message = newer
+            if old_sha == new_sha:
+                continue
+            for code, pattern, _ in CAUSE_RULES:
+                if pattern.search(message):
+                    found.setdefault(old_sha, []).append({
+                        "code": code,
+                        "ref": ref,
+                        "where": "%s@{%d}" % (ref, new_index),
+                        "message": message,
+                    })
+                    break
+    return found
+
+
+def describe_cause(causes):
+    """One sentence about how the commit was lost, or nothing if git cannot say."""
+    if not causes:
+        return None
+    words = {"reset": "a reset", "amend": "an amend", "rebase": "a rebase",
+             "force": "a force-move", "rewrite": "a history rewrite"}
+    first = causes[0]
+    template = next(text for code, _, text in CAUSE_RULES if code == first["code"])
+    sentence = template % first["ref"]
+    codes = []
+    for cause in causes:
+        if cause["code"] not in codes:
+            codes.append(cause["code"])
+    if len(codes) > 1:
+        sentence += " (%s also moved a ref off it, so the reflog cannot say which came last)" % (
+            " and ".join(words[code] for code in codes[1:]))
+    return sentence
+
+
 def unreachable_objects(root):
     """Commits and blobs no ref and no reflog points at, plus those a reflog still holds."""
     code, out, err = git(root, "fsck", "--unreachable", "--no-reflogs",
@@ -151,6 +250,7 @@ def find(path=".", since=None, limit=20):
     alive = reachable(root)
     result["reachable_commits"] = len(alive)
     logs = reflog_entries(root)
+    causes = loss_causes(reflog_sequence(root))
     commits, blobs = unreachable_objects(root)
 
     commits = [sha for sha in commits if sha not in alive]
@@ -167,6 +267,12 @@ def find(path=".", since=None, limit=20):
         if STASH_HELPER.match(info["subject"]):
             continue
         kind = "stash" if STASH_SUBJECT.match(info["subject"]) else "commit"
+        found = causes.get(sha, [])
+        advice = None
+        if found:
+            advice = CAUSE_ADVICE.get(found[0]["code"])
+            if advice:
+                advice = advice.format(short=sha[:8], ref=found[0]["ref"])
         rows.append({
             "sha": sha,
             "short": sha[:8],
@@ -177,7 +283,28 @@ def find(path=".", since=None, limit=20):
             "kind": kind,
             "reflog": logs.get(sha, [])[:2],
             "restore": ("git stash apply %s" % sha) if kind == "stash" else ("git branch recover/%s %s" % (sha[:8], sha)),
+            "cause": describe_cause(found),
+            "advice": advice,
         })
+    # A commit dropped in the middle of a rebase has no reflog entry of its
+    # own: the branch was moved once, at the end. Being an ancestor of a tip a
+    # rebase left behind is a fact, and it is the most the reflog can say, so
+    # that is exactly what gets said. Whether the rebase replayed it is a
+    # different question, and the advice does not pretend to answer it.
+    rebased = [sha for sha, found in causes.items()
+               if any(cause["code"] == "rebase" for cause in found)]
+    for row in rows:
+        if row["cause"] is not None or not rebased:
+            continue
+        for tip in rebased[:5]:
+            code, _, _ = git(root, "merge-base", "--is-ancestor", row["sha"], tip)
+            if code == 0:
+                row["cause"] = "it was in the history a rebase replaced"
+                row["advice"] = ("a rebase usually replays commits as new ones, so check "
+                                 "git show %s against your history before you reapply it"
+                                 % row["short"])
+                break
+
     rows.sort(key=lambda row: row["timestamp"], reverse=True)
     result["counts"] = {"commits": sum(1 for row in rows if row["kind"] == "commit"),
                         "stashes": sum(1 for row in rows if row["kind"] == "stash"),
@@ -249,8 +376,12 @@ def render_rows(rows):
             out.append("      still in your reflog: %s" % row["reflog"][0])
         else:
             out.append("      no reflog entry: this survives only as an object, until git prunes it")
+        if row.get("cause"):
+            out.append("      lost by: %s" % row["cause"])
         out.append("      look:  git show %s" % row["short"])
         out.append("      keep:  %s" % row["restore"])
+        if row.get("advice"):
+            out.append("             %s" % row["advice"])
     return out
 
 

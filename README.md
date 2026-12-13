@@ -44,6 +44,23 @@ So the useful answer is "yes, it is there, here is the sha, and here is the one 
 
 It also skips the two helper commits git builds for every stash, because `git stash apply` on the stash itself restores both trees and listing the helpers only adds noise.
 
+## What you did to lose it
+
+A reflog records the value a branch had after each operation, so the operation that abandoned a commit is the entry directly above the one that still names it. That is a fact in the file, not a guess, and it is enough to tell an amend from a reset from a rebase:
+
+```
+  a0fbf51d  2026-12-12 23:20  Add the paragraph I spent an hour on
+      still in your reflog: main@{1} (commit: Add the paragraph I spent an hour on)
+      lost by: a reset moved main off it
+      look:  git show a0fbf51d
+      keep:  git branch recover/a0fbf51d a0fbf51d3e81de3238a3dcd62c564e72f10f8168
+             put it back where it was: git reset --hard a0fbf51d   (this also drops every commit you made after it)
+```
+
+It names five things, and only when the reflog says so: a reset, an amend, a rebase, a branch force-moved off the commit, and a history rewrite (`filter-branch`, `filter-repo`). Everything else gets no cause at all, because a tool that names the wrong cause is worse than one that names none. A commit dropped in the middle of a rebase has no reflog entry of its own, since the branch only moved once at the end; for those it says the one true thing, that the commit was in the history a rebase replaced, and stops there.
+
+The advice follows the same rule. The branch command is printed every time, because putting the commit on a branch is always right and always safe. The second line is printed only where it is certain: `git diff` for an amend, `git reset --hard` for a reset with the warning that it drops what came after, and for a rebase nothing but a warning to check whether it was replayed as a new commit before you reapply it.
+
 ## What it does not do
 
 - **It changes nothing.** No refs move, the index is untouched, no file is restored. Every action it suggests is a command you run yourself, after reading the sha.
@@ -67,7 +84,7 @@ This is the whole tool, not a sample of one. There is nothing to buy, no account
 python3 -m unittest discover -s tests
 ```
 
-27 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
+33 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Six of them lose a commit the five named ways and check the cause that comes back, including the commit that has no reflog entry of its own. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
 
 Requires Python 3.8 or newer and `git`. No dependencies, no build step.
 

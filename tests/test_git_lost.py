@@ -146,6 +146,18 @@ class LostCommits(RepoCase):
         result = git_lost.find(self.repo, limit=2)
         self.assertEqual(len(result["lost_commits"]), 2)
         self.assertTrue(result["truncated"])
+        self.assertEqual(result["counts"]["total"], 3)
+        self.assertEqual(result["counts"]["commits"], 3)
+
+    def test_truncated_output_says_how_many_were_left_out(self):
+        self.commit("a.txt", "base")
+        for index in range(4):
+            self.commit("a.txt", "lost %d" % index)
+        self.git("reset", "--hard", "HEAD~4")
+        code, out = self.run_tool(self.repo, "--limit", "2")
+        self.assertEqual(code, 1)
+        self.assertIn("4 commits", out)
+        self.assertIn("showing the newest 2", out)
 
     def test_since_keeps_recent_and_drops_old(self):
         self.commit("a.txt", "base", date=OLD)
@@ -245,8 +257,8 @@ class Arguments(RepoCase):
         self.assertEqual(code, 1)
         import json
         payload = json.loads(out)
-        self.assertEqual(sorted(payload), ["branch", "dangling_blobs", "error", "lost_commits",
-                                           "reachable_commits", "repo", "truncated"])
+        self.assertEqual(sorted(payload), ["branch", "counts", "dangling_blobs", "error",
+                                           "lost_commits", "reachable_commits", "repo", "truncated"])
         row = payload["lost_commits"][0]
         for field in ("sha", "short", "date", "subject", "kind", "reflog", "restore"):
             self.assertIn(field, row)

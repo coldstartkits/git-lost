@@ -144,7 +144,7 @@ def describe(root, shas):
 
 def find(path=".", since=None, limit=20):
     result = {"repo": None, "branch": None, "lost_commits": [], "dangling_blobs": {"count": 0, "examples": []},
-              "reachable_commits": 0, "truncated": False, "error": None}
+              "reachable_commits": 0, "truncated": False, "counts": {}, "error": None}
     root, branch = repo_state(path)
     result["repo"], result["branch"] = root, branch
 
@@ -179,6 +179,9 @@ def find(path=".", since=None, limit=20):
             "restore": ("git stash apply %s" % sha) if kind == "stash" else ("git branch recover/%s %s" % (sha[:8], sha)),
         })
     rows.sort(key=lambda row: row["timestamp"], reverse=True)
+    result["counts"] = {"commits": sum(1 for row in rows if row["kind"] == "commit"),
+                        "stashes": sum(1 for row in rows if row["kind"] == "stash"),
+                        "total": len(rows)}
     if len(rows) > limit:
         result["truncated"] = True
         rows = rows[:limit]
@@ -202,16 +205,20 @@ def render(result):
         out.extend(render_blobs(result["dangling_blobs"]))
         return "\n".join(out)
 
+    counts = result.get("counts") or {"commits": 0, "stashes": 0, "total": len(rows)}
     commits = [row for row in rows if row["kind"] == "commit"]
     stashes = [row for row in rows if row["kind"] == "stash"]
-    if commits:
+    if counts["commits"]:
+        shown = "" if len(commits) == counts["commits"] else " (showing the newest %d)" % len(commits)
         out.append("")
-        out.append("%d commit%s no branch, tag or remote can reach, newest first:"
-                   % (len(commits), "" if len(commits) == 1 else "s"))
+        out.append("%d commit%s no branch, tag or remote can reach, newest first%s:"
+                   % (counts["commits"], "" if counts["commits"] == 1 else "s", shown))
         out.extend(render_rows(commits))
-    if stashes:
+    if counts["stashes"]:
+        shown = "" if len(stashes) == counts["stashes"] else " (showing the newest %d)" % len(stashes)
         out.append("")
-        out.append("%d dropped stash%s:" % (len(stashes), "" if len(stashes) == 1 else "es"))
+        out.append("%d dropped stash%s%s:"
+                   % (counts["stashes"], "" if counts["stashes"] == 1 else "es", shown))
         out.extend(render_rows(stashes))
     if result["truncated"]:
         out.append("")

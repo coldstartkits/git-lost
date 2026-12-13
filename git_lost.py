@@ -289,26 +289,30 @@ def find(path=".", since=None, limit=20):
                         if found else None,
             "advice": advice,
         })
-    # A commit dropped in the middle of a rebase has no reflog entry of its
-    # own: the branch was moved once, at the end. Being an ancestor of a tip a
-    # rebase left behind is a fact, and it is the most the reflog can say, so
-    # that is exactly what gets said. Whether the rebase replayed it is a
-    # different question, and the advice does not pretend to answer it.
-    rebased = [sha for sha, found in causes.items()
-               if any(cause["code"] == "rebase" for cause in found)]
+    # A commit dropped in the middle of a reset or a rebase has no reflog entry
+    # of its own: the branch moved once, at the end. Being an ancestor of a
+    # commit that operation left behind is a fact, and it is the most the
+    # reflog can say, so that is exactly what gets said. Which operation it was
+    # comes from the entry that moved the branch, not from a guess.
+    nouns = {"reset": "reset", "amend": "amend", "rebase": "rebase",
+             "force": "force-move", "rewrite": "rewrite"}
+    tips = [(sha, found[0]) for sha, found in causes.items() if found]
     for row in rows:
-        if row["cause"] is not None or not rebased:
+        if row["cause"] is not None or not tips:
             continue
-        for tip in rebased[:5]:
-            code, _, _ = git(root, "merge-base", "--is-ancestor", row["sha"], tip)
+        for tip_sha, cause in tips[:5]:
+            code, _, _ = git(root, "merge-base", "--is-ancestor", row["sha"], tip_sha)
             if code == 0:
-                row["cause"] = "it was in the history a rebase replaced"
-                row["advice"] = ("a rebase usually replays commits as new ones, so check "
-                                 "git show %s against your history before you reapply it"
-                                 % row["short"])
+                row["cause"] = "it was in the history the %s replaced" % nouns[cause["code"]]
+                row["evidence"] = "%s: %s" % (cause["where"], one_line(cause["message"], 70))
+                if cause["code"] == "rebase":
+                    row["advice"] = ("a rebase usually replays commits as new ones, so check "
+                                     "git show %s against your history before you reapply it"
+                                     % row["short"])
                 break
 
     rows.sort(key=lambda row: row["timestamp"], reverse=True)
+    rows = order_ties(root, rows)
     result["counts"] = {"commits": sum(1 for row in rows if row["kind"] == "commit"),
                         "stashes": sum(1 for row in rows if row["kind"] == "stash"),
                         "total": len(rows)}
@@ -323,6 +327,35 @@ def find(path=".", since=None, limit=20):
         examples.append({"sha": sha, "size": int(out.strip()) if code == 0 and out.strip().isdigit() else None})
     result["dangling_blobs"] = {"count": len(blobs), "examples": examples}
     return result
+
+
+def depth_of(root, sha):
+    """How many commits are behind this one, itself included."""
+    code, out, _ = git(root, "rev-list", "--count", sha)
+    if code != 0 or not out.strip().isdigit():
+        return 0
+    return int(out.strip())
+
+
+def order_ties(root, rows):
+    """Newest first, and within one second, the newest commit first.
+
+    Commits made in the same second carry the same timestamp, which is common
+    in a scripted sequence or a rebase, and then the timestamp cannot order
+    them. How deep a commit sits is a fact about it, so it breaks the tie
+    rather than leaving the order to whatever the sort happened to do.
+    """
+    ordered, index = [], 0
+    while index < len(rows):
+        end = index + 1
+        while end < len(rows) and rows[end]["timestamp"] == rows[index]["timestamp"]:
+            end += 1
+        run = rows[index:end]
+        if len(run) > 1:
+            run = sorted(run, key=lambda row: depth_of(root, row["sha"]), reverse=True)
+        ordered.extend(run)
+        index = end
+    return ordered
 
 
 def render(result):
@@ -343,7 +376,14 @@ def render(result):
         out.append("")
         out.append("%d commit%s no branch, tag or remote can reach, newest first%s:"
                    % (counts["commits"], "" if counts["commits"] == 1 else "s", shown))
-        out.extend(render_rows(commits))
+        shared = shared_cause(commits)
+        for evidence in shared:
+            example = next(row for row in commits if row.get("evidence") == evidence)
+            out.append("")
+            out.append("  one operation dropped all of these:")
+            out.append("      %s" % example["cause"])
+            out.append("      %s" % evidence)
+        out.extend(render_rows(commits, shared))
     if counts["stashes"]:
         shown = "" if len(stashes) == counts["stashes"] else " (showing the newest %d)" % len(stashes)
         out.append("")
@@ -370,7 +410,20 @@ def render_blobs(blobs):
     return out
 
 
-def render_rows(rows):
+def shared_cause(rows):
+    """The reflog entries that dropped more than one of these commits.
+
+    One reset over five commits is one thing you did, not five, so it is said
+    once above the list rather than five times inside it.
+    """
+    seen = {}
+    for row in rows:
+        if row.get("evidence"):
+            seen[row["evidence"]] = seen.get(row["evidence"], 0) + 1
+    return {evidence for evidence, count in seen.items() if count >= 2}
+
+
+def render_rows(rows, shared=()):
     out = []
     for row in rows:
         out.append("")
@@ -379,9 +432,9 @@ def render_rows(rows):
             out.append("      still in your reflog: %s" % row["reflog"][0])
         else:
             out.append("      no reflog entry: this survives only as an object, until git prunes it")
-        if row.get("cause"):
+        if row.get("cause") and row.get("evidence") not in shared:
             out.append("      lost by: %s" % row["cause"])
-        if row.get("evidence"):
+        if row.get("evidence") and row["evidence"] not in shared:
             out.append("               %s" % row["evidence"])
         out.append("      look:  git show %s" % row["short"])
         out.append("      keep:  %s" % row["restore"])

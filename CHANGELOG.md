@@ -79,3 +79,21 @@ Added:
 - Two tests: one that the evidence line is printed for a reset, one that the JSON row carries both fields. The existing cause tests still compare the sentence alone, so a change to the evidence format cannot quietly loosen what the cause has to say.
 
 - 37 tests, up from 35.
+
+## v1.2.0 - 2026-12-13
+
+A list of lost commits now reads like one event, and stays in order.
+
+Changed:
+
+- One operation that dropped several commits is named once, above the list, with the reflog line that proves it. A `reset --hard` over five commits used to print the same cause five times; now it prints it once and each commit keeps only its own `git show` and `git branch`.
+
+- A commit inside the history that operation replaced now gets the cause too, worded as what the reflog actually supports: "it was in the history the reset replaced" rather than a claim that the reset dropped that particular commit.
+
+- Commits made in the same second used to come back in whatever order the sort produced, which for a scripted sequence was 5, 1, 4, 2, 3. Ties are now broken by how deep each commit sits, so the newest is first.
+
+Added:
+
+- Three tests: the order of five commits from the same second, one reset named once rather than five times, and the commit inside the dropped history getting the cause it can have. Teeth checked by removing the tie-break, which fails the order test, and by emptying the shared-cause set, which fails the grouping test.
+
+- 40 tests, up from 37.

@@ -312,7 +312,7 @@ class TheCause(RepoCase):
         # The middle commit has no reflog entry of its own: the branch moved
         # once, at the end. Being inside the history that rebase replaced is
         # all the reflog can say, so that is all the tool says.
-        self.assertEqual(self.cause_of(dropped), "it was in the history a rebase replaced")
+        self.assertEqual(self.cause_of(dropped), "it was in the history the rebase replaced")
 
     def test_a_commit_lost_without_a_reflog_entry_gets_no_cause(self):
         self.commit("a.txt", "on main")
@@ -336,7 +336,7 @@ class TheCause(RepoCase):
         self.git("rebase", "--onto", "HEAD~2", "HEAD~1")
         code, out = self.run_tool(self.repo)
         self.assertIn("check", out)
-        self.assertIn("history a rebase replaced", out)
+        self.assertIn("one operation dropped all of these", out)
         self.assertNotIn("cherry-pick %s" % dropped[:8], out)
 
     def test_a_force_move_is_named_and_its_command_runs(self):
@@ -392,6 +392,40 @@ class TheCause(RepoCase):
         row = [item for item in result["lost_commits"] if item["sha"] == lost][0]
         self.assertEqual(row["cause"], "a reset moved main off it")
         self.assertTrue(row["evidence"].startswith("main@{0}: reset: moving to"))
+
+    def test_commits_from_the_same_second_keep_their_order(self):
+        # Scripted commits land in the same second, so the timestamp cannot
+        # order them. Five commits lost to one reset have to come back newest
+        # first, or the list reads as noise.
+        self.commit("base.txt", "base")
+        for number in range(1, 6):
+            self.commit("f%d.txt" % number, "commit number %d" % number)
+        self.git("reset", "--hard", "HEAD~5")
+        code, out = self.run_tool(self.repo)
+        positions = [out.index("commit number %d" % number) for number in range(1, 6)]
+        self.assertEqual(positions, sorted(positions, reverse=True), out)
+
+    def test_one_reset_over_five_commits_is_said_once(self):
+        self.commit("base.txt", "base")
+        for number in range(1, 6):
+            self.commit("f%d.txt" % number, "commit number %d" % number)
+        self.git("reset", "--hard", "HEAD~5")
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(out.count("one operation dropped all of these"), 1, out)
+        self.assertIn("main@{0}: reset: moving to HEAD~5", out)
+        # Said once above the list, not five times inside it.
+        self.assertNotIn("lost by:", out)
+
+    def test_a_commit_inside_the_dropped_history_still_gets_the_cause(self):
+        self.commit("base.txt", "base")
+        for number in range(1, 6):
+            self.commit("f%d.txt" % number, "commit number %d" % number)
+        self.git("reset", "--hard", "HEAD~5")
+        result = git_lost.find(self.repo)
+        causes = {row["subject"]: row["cause"] for row in result["lost_commits"]}
+        self.assertEqual(causes["commit number 5"], "a reset moved main off it")
+        self.assertEqual(causes["commit number 1"],
+                         "it was in the history the reset replaced")
 
 
 class Arguments(RepoCase):

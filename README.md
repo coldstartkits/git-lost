@@ -25,7 +25,7 @@ Nothing is restored for you. It prints `git show` and one restore command per co
 
 Exit codes: `0` nothing lost, `1` something lost and recoverable, `2` not a repository or a bad argument. Options: `--json` for machines, `--since 2h` to look only at recent damage, `--limit N`, and a path if you are not standing in the repository.
 
-Run `./demo.sh` to watch it happen: the script builds a throwaway repository in a temp directory, resets one commit too far, and runs the tool on it.
+Run `./demo.sh` to watch it happen. The script builds two throwaway repositories in a temp directory: in the first it resets five commits too far, and in the second it amends the commit underneath the newest one. It runs the tool on each, so what you see is a real run rather than a transcription, and the five-commit reset is there because that is the case people actually hit: a reset that goes further back than you meant.
 
 ## Why the commit is usually still there
 
@@ -72,7 +72,10 @@ Every one of those commands is run by the test suite in a real repository before
 - **It cannot recover changes that were never staged or committed.** Those never became objects, so there is nothing to find, on this machine or any other. If you edited a file and then `reset --hard` without staging it, that edit is gone.
 - **It reads your local repository only.** A commit lost by a force-push exists on the server until GitHub or whoever runs it prunes it, and this tool cannot see it. Nor can it see a reflog on another machine: if the commit was only ever in someone else's clone, this is the wrong tool.
 - **It cannot find a commit git has already pruned.** If it says nothing is there, the honest reading is that nothing on this disk still points at it.
-- **The scan reads the whole object database.** On a 2,000-commit repository it takes about 0.05 seconds; a repository with millions of objects will take longer, and `--since` and `--limit` trim what is printed, not the scan.
+- **The cause comes from the reflog, so when there is no reflog entry there is no cause.** A commit git has already pruned, or one whose reflog entries have expired (90 days by default), gets a sha and a restore command and no explanation. It says nothing rather than guessing.
+- **It reports the operation that moved a ref off the commit, not everything that happened afterwards.** If two branches both pointed at the commit, it uses the most recent entry. If the commit was dropped by something that never moved a ref, such as a prune or an edit in another clone, there is no cause to report.
+- **It does not tell you whether a rebase already replayed the commit as a new one.** The advice tells you to check; the check is `git show` against your history, and this tool does not do it for you.
+- **The scan reads the whole object database.** On a 1,980-commit repository with 20 lost commits it takes about 0.08 seconds; a repository with millions of objects will take longer, and `--since` and `--limit` trim what is printed, not the scan.
 - **It is not a backup.** It finds what git has not yet thrown away. If you need the commit to survive a prune, make the branch it suggests.
 
 ## If it finds nothing

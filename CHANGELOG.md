@@ -97,3 +97,17 @@ Added:
 - Three tests: the order of five commits from the same second, one reset named once rather than five times, and the commit inside the dropped history getting the cause it can have. Teeth checked by removing the tie-break, which fails the order test, and by emptying the shared-cause set, which fails the grouping test.
 
 - 40 tests, up from 37.
+
+## v1.2.1 - 2026-12-13
+
+The demo shows the case people hit, and the limits section is true again.
+
+Changed:
+
+- `demo.sh` now builds two throwaway repositories. The first resets five commits too far, which is the case a person actually hits and the case that was broken until v1.2.0; the second amends the commit underneath the newest one, so a second cause is shown. Both print the reflog line under the cause, because the evidence is the part that distinguishes the tool.
+
+- The limits section was written before the tool named causes and had not been revisited. Three limits it was missing are now stated: a commit with no reflog entry gets no cause, the cause is the operation that moved a ref off the commit rather than everything that happened after, and the tool does not check whether a rebase already replayed the commit as a new one.
+
+- The performance line is measured again rather than remembered: 1,980 commits with 20 lost takes about 0.08 seconds.
+
+40 tests, unchanged.

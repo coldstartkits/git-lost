@@ -67,7 +67,7 @@ This is the whole tool, not a sample of one. There is nothing to buy, no account
 python3 -m unittest discover -s tests
 ```
 
-24 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
+27 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
 
 Requires Python 3.8 or newer and `git`. No dependencies, no build step.
 

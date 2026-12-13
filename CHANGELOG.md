@@ -21,3 +21,13 @@ Changed:
 Unchanged:
 
 - What the tool finds, the commands it suggests, and the exit codes.
+
+## v1.0.1 - 2026-12-13
+
+No change to the tool. Three tests now run the thing the README tells you to run.
+
+Added:
+
+- A test class that takes the restore command the tool prints, splits it with `shlex`, runs it in the throwaway repository, and checks the work is back: the commit removed by `reset --hard`, the deleted branch, the dropped stash. Before this, the tests compared the printed command with an expected string, so a command with the right shape and the wrong commit in it would have passed. Checked that they have teeth by truncating the commit hash in the printed command: the suite fails.
+
+- 27 tests, up from 24.

@@ -1,5 +1,6 @@
 import io
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -222,6 +223,57 @@ class LooseBlobs(RepoCase):
         code, out = self.run_tool(self.repo)
         self.assertEqual(code, 0)
         self.assertIn("git cat-file -p", out)
+
+
+class TheRestoreCommandWorks(RepoCase):
+    """Run the command git-lost prints, and check the commit really comes back.
+
+    The tool's promise is "here is the command that gets it back". A test that
+    only checks the string would keep passing if the command stopped working,
+    so these run it.
+    """
+
+    def run_restore(self, command):
+        done = subprocess.run(shlex.split(command), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_branch_command_brings_back_a_reset_commit(self):
+        self.commit("a.txt", "first")
+        lost = self.commit("a.txt", "the one I reset away")
+        self.git("reset", "--hard", "HEAD~1")
+
+        row = git_lost.find(self.repo)["lost_commits"][0]
+        self.assertEqual(row["sha"], lost)
+        self.run_restore(row["restore"])
+
+        self.assertEqual(self.git("rev-parse", "recover/%s" % row["short"]).strip(), lost)
+        self.assertEqual(self.git("show", "--format=%s", "--name-only", lost).splitlines()[0],
+                         "the one I reset away")
+
+    def test_the_branch_command_brings_back_a_deleted_branch(self):
+        self.commit("a.txt", "first")
+        self.git("checkout", "-b", "feature")
+        lost = self.commit("feature.txt", "work on a branch I deleted")
+        self.git("checkout", "main")
+        self.git("branch", "-D", "feature")
+
+        row = [row for row in git_lost.find(self.repo)["lost_commits"] if row["sha"] == lost][0]
+        self.run_restore(row["restore"])
+        self.assertEqual(self.git("rev-parse", "recover/%s" % row["short"]).strip(), lost)
+
+    def test_the_stash_apply_command_restores_the_content(self):
+        self.commit("a.txt", "base")
+        with open(os.path.join(self.repo, "a.txt"), "a", encoding="utf-8") as handle:
+            handle.write("work I stashed\n")
+        self.git("stash", "push", "-q")
+        self.git("stash", "drop", "-q")
+
+        stashes = [row for row in git_lost.find(self.repo)["lost_commits"]
+                   if row["kind"] == "stash"]
+        self.run_restore(stashes[0]["restore"])
+        with open(os.path.join(self.repo, "a.txt"), encoding="utf-8") as handle:
+            self.assertIn("work I stashed", handle.read())
 
 
 class Arguments(RepoCase):

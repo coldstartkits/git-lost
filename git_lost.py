@@ -101,7 +101,7 @@ CAUSE_RULES = [
      "%s was amended on top of it"),
     ("rebase", re.compile(r"^rebase \(finish\)|^rebase \(pick\)|^pull --rebase|^rebase -i"),
      "a rebase of %s left it behind"),
-    ("force", re.compile(r"^branch: Reset to|^branch: Created from"),
+    ("force", re.compile(r"^branch: Reset to"),
      "%s was force-moved off it"),
     ("rewrite", re.compile(r"^filter-branch:|^filter-repo:"),
      "a history rewrite of %s dropped it"),
@@ -117,9 +117,10 @@ CAUSE_ADVICE = {
     "amend": "see what changed in the amend: git diff {short} HEAD",
     "rebase": "a rebase usually replays the commit as a new one, so check "
               "git show {short} against your history before you reapply it",
-    "force": "put it back where it was: git branch {ref} {short}",
-    "rewrite": "a history rewrite keeps the old commit only until the next prune; "
-               "branch it now if you want it",
+    "force": "put the branch back: git branch -f {ref} {short}   "
+             "(this moves {ref} and drops whatever it points at now)",
+    "rewrite": "nothing points at it any more, so the next prune takes it; "
+               "the branch above is what keeps it",
 }
 
 

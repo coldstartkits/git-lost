@@ -47,3 +47,21 @@ Added:
 - Six tests, each losing a commit a different way in a real repository and checking the cause that comes back, including the case that must produce none. Checked that they have teeth by disabling the reset rule: the reset test fails.
 
 - 33 tests, up from 27.
+
+## v1.1.1 - 2026-12-13
+
+No change to what it finds. The advice for two causes was wrong or missing.
+
+Fixed:
+
+- A force-moved branch printed `git branch work <sha>` as the way to put it back, which fails, because `work` still exists. It now prints `git branch -f work <sha>` with the warning that this moves the branch and drops whatever it points at now. A test runs the printed command and checks the branch lands on the commit, so the failure mode is gone rather than reviewed.
+
+- `branch: Created from` was matched as a force-move, which is not a loss at all. Only `branch: Reset to` counts now.
+
+- A history rewrite printed advice instead of a command, which read as if there were something to run. It now says plainly that nothing points at the commit any more and the branch above is what keeps it.
+
+Added:
+
+- Two tests: a force-move, which also runs the printed command, and a `filter-branch` rewrite with `refs/original` removed the way a prune would remove it. Checked that the force-move test has teeth by dropping the `-f`: it fails on the command, which is exactly what a reader would have hit.
+
+- 35 tests, up from 33.

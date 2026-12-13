@@ -339,6 +339,41 @@ class TheCause(RepoCase):
         self.assertIn("history a rebase replaced", out)
         self.assertNotIn("cherry-pick %s" % dropped[:8], out)
 
+    def test_a_force_move_is_named_and_its_command_runs(self):
+        self.commit("a.txt", "first")
+        self.git("checkout", "-q", "-b", "work")
+        lost = self.commit("b.txt", "the commit I want back")
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-f", "work", "main")
+        self.assertEqual(self.cause_of(lost), "work was force-moved off it")
+
+        code, out = self.run_tool(self.repo)
+        advice = [line.strip() for line in out.splitlines()
+                  if line.strip().startswith("put the branch back:")]
+        self.assertEqual(len(advice), 1, out)
+        # The advice has to be a command that works. `git branch work <sha>`
+        # would fail here, because work still exists; this is the one that
+        # moves it back.
+        command = advice[0].split("put the branch back:")[1].split("   (")[0].strip()
+        done = subprocess.run(shlex.split(command), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.git("rev-parse", "work").strip(), lost)
+
+    def test_a_history_rewrite_is_named(self):
+        self.commit("a.txt", "first")
+        lost = self.commit("b.txt", "second")
+        env = dict(ENV, FILTER_BRANCH_SQUELCH_WARNING="1")
+        done = subprocess.run(["git", "-C", self.repo, "filter-branch", "-f",
+                               "--msg-filter", "sed s/second/second2/"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        # filter-branch parks the old history under refs/original, which is a
+        # ref, so the commit is not lost until that ref goes. That is what the
+        # rewrite warning is for, so the test removes it the way a prune would.
+        self.git("update-ref", "-d", "refs/original/refs/heads/main")
+        self.assertEqual(self.cause_of(lost), "a history rewrite of main dropped it")
+
 
 class Arguments(RepoCase):
     def test_not_a_repository_exits_two(self):

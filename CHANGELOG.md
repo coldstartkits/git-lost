@@ -65,3 +65,17 @@ Added:
 - Two tests: a force-move, which also runs the printed command, and a `filter-branch` rewrite with `refs/original` removed the way a prune would remove it. Checked that the force-move test has teeth by dropping the `-f`: it fails on the command, which is exactly what a reader would have hit.
 
 - 35 tests, up from 33.
+
+## v1.1.2 - 2026-12-13
+
+The cause now comes with the line that proves it.
+
+Added:
+
+- Under `lost by:` the tool prints the reflog entry the cause was read from, as the selector and the message it found there: `main@{0}: reset: moving to HEAD~1`. The claim that the cause is certain rather than likely is only worth something if you can check it, and now you can, without opening the reflog yourself.
+
+- The JSON carries the same thing in `cause` and `evidence` on each row.
+
+- Two tests: one that the evidence line is printed for a reset, one that the JSON row carries both fields. The existing cause tests still compare the sentence alone, so a change to the evidence format cannot quietly loosen what the cause has to say.
+
+- 37 tests, up from 35.

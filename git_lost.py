@@ -285,6 +285,8 @@ def find(path=".", since=None, limit=20):
             "reflog": logs.get(sha, [])[:2],
             "restore": ("git stash apply %s" % sha) if kind == "stash" else ("git branch recover/%s %s" % (sha[:8], sha)),
             "cause": describe_cause(found),
+            "evidence": ("%s: %s" % (found[0]["where"], one_line(found[0]["message"], 70)))
+                        if found else None,
             "advice": advice,
         })
     # A commit dropped in the middle of a rebase has no reflog entry of its
@@ -379,6 +381,8 @@ def render_rows(rows):
             out.append("      no reflog entry: this survives only as an object, until git prunes it")
         if row.get("cause"):
             out.append("      lost by: %s" % row["cause"])
+        if row.get("evidence"):
+            out.append("               %s" % row["evidence"])
         out.append("      look:  git show %s" % row["short"])
         out.append("      keep:  %s" % row["restore"])
         if row.get("advice"):

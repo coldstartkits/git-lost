@@ -374,6 +374,25 @@ class TheCause(RepoCase):
         self.git("update-ref", "-d", "refs/original/refs/heads/main")
         self.assertEqual(self.cause_of(lost), "a history rewrite of main dropped it")
 
+    def test_the_reflog_line_that_proves_the_cause_is_shown(self):
+        self.commit("a.txt", "first")
+        lost = self.commit("b.txt", "the paragraph I spent an hour on")
+        self.git("reset", "--hard", "HEAD~1")
+        code, out = self.run_tool(self.repo)
+        self.assertIn("lost by: a reset moved main off it", out)
+        # The evidence is printed under the cause, so a reader can check it
+        # against the reflog rather than take the tool's word for it.
+        self.assertIn("main@{0}: reset: moving to HEAD~1", out)
+
+    def test_the_json_carries_the_cause_and_the_evidence(self):
+        self.commit("a.txt", "first")
+        lost = self.commit("b.txt", "the one I lost")
+        self.git("reset", "--hard", "HEAD~1")
+        result = git_lost.find(self.repo)
+        row = [item for item in result["lost_commits"] if item["sha"] == lost][0]
+        self.assertEqual(row["cause"], "a reset moved main off it")
+        self.assertTrue(row["evidence"].startswith("main@{0}: reset: moving to"))
+
 
 class Arguments(RepoCase):
     def test_not_a_repository_exits_two(self):

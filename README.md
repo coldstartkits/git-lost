@@ -46,12 +46,13 @@ It also skips the two helper commits git builds for every stash, because `git st
 
 ## What you did to lose it
 
-A reflog records the value a branch had after each operation, so the operation that abandoned a commit is the entry directly above the one that still names it. That is a fact in the file, not a guess, and it is enough to tell an amend from a reset from a rebase:
+A reflog records the value a branch had after each operation, so the operation that abandoned a commit is the entry directly above the one that still names it. That is a fact in the file, not a guess, and the line it came from is printed underneath it, so you can check it against your own reflog instead of taking the tool's word for it:
 
 ```
   a0fbf51d  2026-12-12 23:20  Add the paragraph I spent an hour on
       still in your reflog: main@{1} (commit: Add the paragraph I spent an hour on)
       lost by: a reset moved main off it
+               main@{0}: reset: moving to HEAD~1
       look:  git show a0fbf51d
       keep:  git branch recover/a0fbf51d a0fbf51d3e81de3238a3dcd62c564e72f10f8168
              put it back where it was: git reset --hard a0fbf51d   (this also drops every commit you made after it)
@@ -86,7 +87,7 @@ This is the whole tool, not a sample of one. There is nothing to buy, no account
 python3 -m unittest discover -s tests
 ```
 
-35 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Eight of them lose a commit each of the five named ways, or the cases that must produce no cause, and check the cause that comes back, including the commit that has no reflog entry of its own. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
+37 tests. They build real throwaway repositories in a temp directory, lose commits the ordinary ways (a `reset --hard`, a deleted branch, a dropped stash, a staged file that was reset away), and check that the tool finds them and leaves the repository exactly as it was. Ten of them lose a commit each of the five named ways, or the cases that must produce no cause, and check the cause that comes back, including the commit that has no reflog entry of its own. Three more run the restore command the tool prints, in a shell, and check that it actually brings the work back: a `reset --hard` commit and a deleted branch through the branch command, a dropped stash through `stash apply`. The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
 
 Requires Python 3.8 or newer and `git`. No dependencies, no build step.
 

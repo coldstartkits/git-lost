@@ -153,3 +153,13 @@ Added:
 - The test also checks that all twenty lost commits are still found at that size, so a speed-up that quietly stops looking at older objects fails.
 
 - 44 tests, up from 43.
+
+## v1.2.5 - 2026-12-14
+
+"No dependencies" is now checked rather than stated.
+
+Added:
+
+- Two tests: the repository holds exactly one Python file, and every import in it is in the standard library. A third-party import would only have shown up when someone ran the tool on a machine without that package. The import check skips itself on Python before 3.10, where `sys.stdlib_module_names` does not exist, and CI runs 3.12 as well.
+
+- 46 tests, up from 44.

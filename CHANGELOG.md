@@ -125,3 +125,17 @@ Added:
 - A test that pulls the first example out of the README and compares the lines it shows with a real run of the same scenario, so the block cannot drift from the tool again. Checked that it has teeth by removing the cause line from the example: it fails.
 
 - 41 tests, up from 40.
+
+## v1.2.3 - 2026-12-13
+
+The README test now has a second scenario, so it cannot pass by matching a block that never changes.
+
+Changed:
+
+- The README shows one example per cause: the reset on the first screen, the amend in the section that explains where the cause comes from. The old reset fragment in that section was a second copy of the first screen and is gone.
+
+- The test reads every example block in the README, pairs each with the scenario that produces it, and compares the lines it shows, the cause sentence and the advice line with a real run. One block was not enough: a block that stops changing passes a comparison with itself, which is how the first screen stayed wrong for two releases.
+
+- Teeth checked on both blocks separately, by deleting the advice line from each: the reset test fails on the reset block and the amend test fails on the amend block.
+
+- 42 tests, up from 41.

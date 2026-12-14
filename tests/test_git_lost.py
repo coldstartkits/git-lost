@@ -433,30 +433,52 @@ LABELS = ("still in your reflog:", "lost by:", "look:", "keep:",
 
 
 class TheReadmeExample(RepoCase):
-    """The block on the first screen has to be what the tool actually prints.
+    """Every example block in the README has to be what the tool prints.
 
-    It was not, for two releases: the example kept showing the output from
-    before the tool named causes, so the first thing a stranger read was a
-    format the tool no longer produced. Nothing noticed, because nothing read
-    the README.
+    The first screen kept showing output from before the tool named causes,
+    for two releases, because nothing read the README. One block was not
+    enough to catch the next drift either: a block that stops changing passes
+    a comparison with itself. So each scenario in the README has its own block
+    and its own scenario here, and a change to the wording of one cause fails
+    on that block rather than sliding by.
     """
 
-    def labels_in(self, text):
-        return {label for label in LABELS
-                for line in text.splitlines() if line.strip().startswith(label)}
+    LABELS = ("still in your reflog:", "lost by:", "look:", "keep:",
+              "put it back where it was:", "see what changed in the amend:",
+              "one operation dropped all of these:")
 
-    def test_the_first_example_matches_a_real_run(self):
+    def example_for(self, cause):
         readme = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                    "..", "README.md"), encoding="utf-8").read()
-        blocks = re.findall(r"```[a-z]*\n(.*?)```", readme, re.S)
-        example = next(block for block in blocks if block.startswith("git-lost: "))
-        self.assertIn("lost by:", example)
+        blocks = [block for block in re.findall(r"```[a-z]*\n(.*?)```", readme, re.S)
+                  if "lost by:" in block]
+        matches = [block for block in blocks if cause in block]
+        self.assertEqual(len(matches), 1,
+                         "the README needs exactly one example showing %r" % cause)
+        return matches[0]
 
+    def labels_in(self, text):
+        return {label for label in self.LABELS
+                for line in text.splitlines() if line.strip().startswith(label)}
+
+    def check(self, cause, advice):
+        example = self.example_for(cause)
+        code, out = self.run_tool(self.repo)
+        self.assertIn(cause, out)
+        self.assertIn(advice, out)
+        self.assertEqual(self.labels_in(example), self.labels_in(out), out)
+
+    def test_the_reset_example_matches_a_real_run(self):
         self.commit("notes.txt", "Start the notes file")
         self.commit("notes.txt", "Add the paragraph I spent an hour on")
         self.git("reset", "--hard", "HEAD~1")
-        code, out = self.run_tool(self.repo)
-        self.assertEqual(self.labels_in(example), self.labels_in(out), out)
+        self.check("a reset moved main off it", "put it back where it was: git reset --hard")
+
+    def test_the_amend_example_matches_a_real_run(self):
+        self.commit("report.txt", "Draft the report")
+        self.commit("report.txt", "Draft the conclusion")
+        self.git("commit", "--amend", "-m", "Draft the conclusion, revised", date=RECENT)
+        self.check("main was amended on top of it", "see what changed in the amend: git diff")
 
 
 class Arguments(RepoCase):

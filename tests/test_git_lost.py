@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
@@ -479,6 +480,75 @@ class TheReadmeExample(RepoCase):
         self.commit("report.txt", "Draft the conclusion")
         self.git("commit", "--amend", "-m", "Draft the conclusion, revised", date=RECENT)
         self.check("main was amended on top of it", "see what changed in the amend: git diff")
+
+
+
+def count_tests(suite):
+    total = 0
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            total += count_tests(item)
+        else:
+            total += 1
+    return total
+
+
+class TheReadmeCount(unittest.TestCase):
+    """The number of tests in the README has to be the number this suite runs.
+
+    It is the first number a stranger reads on the tests line, and it drifted
+    twice while the suite grew underneath it. Adding a test now fails until the
+    README says the new number, which is the whole point of writing it down.
+    """
+
+    def test_the_readme_states_the_number_of_tests_this_suite_runs(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        readme = open(os.path.join(here, "..", "README.md"), encoding="utf-8").read()
+        claimed = int(re.search(r"(\d+) tests\.", readme).group(1))
+        self.assertEqual(count_tests(unittest.defaultTestLoader.discover(here)), claimed)
+
+class TheScanAtSize(unittest.TestCase):
+    """The README says a 2,000-commit repository finishes well under two seconds.
+
+    The size claim was measured once by hand and then written down, which is
+    how a performance line stops being true. This builds the repository the
+    sentence describes and checks the sentence.
+    """
+
+    def test_two_thousand_commits_finish_well_under_two_seconds(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        repo = os.path.join(tmp, "big")
+        os.makedirs(repo)
+        self.assertEqual(subprocess.run(["git", "-C", repo, "init", "-q", "-b", "main"],
+                                        env=ENV, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE).returncode, 0)
+
+        script = []
+        for index in range(2000):
+            script.append("commit refs/heads/main")
+            script.append("mark :%d" % (index + 1))
+            script.append("committer Test <test@example.com> %d +0000" % (1766000000 + index))
+            message = "commit %d" % index
+            script.append("data %d" % len(message))
+            script.append(message)
+            if index:
+                script.append("from :%d" % index)
+            script.append("")
+        done = subprocess.run(["git", "-C", repo, "fast-import", "--quiet"],
+                              env=ENV, input="\n".join(script) + "\n",
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(subprocess.run(["git", "-C", repo, "reset", "-q", "--hard", "HEAD~20"],
+                                        env=ENV, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE).returncode, 0)
+
+        started = time.monotonic()
+        result = git_lost.find(repo)
+        elapsed = time.monotonic() - started
+        self.assertEqual(len(result["lost_commits"]), 20)
+        self.assertLess(elapsed, 2.0, "2,000 commits took %.2fs" % elapsed)
+
 
 
 class Arguments(RepoCase):

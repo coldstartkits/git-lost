@@ -139,3 +139,17 @@ Changed:
 - Teeth checked on both blocks separately, by deleting the advice line from each: the reset test fails on the reset block and the amend test fails on the amend block.
 
 - 42 tests, up from 41.
+
+## v1.2.4 - 2026-12-14
+
+The performance line is measured by a test instead of remembered.
+
+Changed:
+
+- The README said "about 0.08 seconds" on a 1,980-commit repository. That figure came from one laptop and nothing kept it true. It now says well under two seconds on a 2,000-commit repository, which is a claim a test can hold, and a new test builds exactly that repository with fast-import and checks it.
+
+Added:
+
+- The test also checks that all twenty lost commits are still found at that size, so a speed-up that quietly stops looking at older objects fails.
+
+- 44 tests, up from 43.

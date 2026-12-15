@@ -660,6 +660,35 @@ class TheScanAtSize(unittest.TestCase):
 
 
 
+class TheDemo(RepoCase):
+    """The README says "Run ./demo.sh to watch it happen". This runs it.
+
+    Three separate breakages turned up while the script grew from two
+    scenarios to eight: a rebase that conflicted, an option filter-branch does
+    not take, and a sed expression the shell split in half. Reading it would
+    not have caught any of them, and a demo that stops halfway is worse than no
+    demo, because it is the first thing anyone runs.
+    """
+
+    def run_demo(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        done = subprocess.run(["sh", "demo.sh"], cwd=root, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        return done.stdout
+
+    def test_the_demo_runs_and_shows_every_cause(self):
+        out = self.run_demo()
+        # Every cause the tool can name is in the demo, taken from the rules
+        # themselves so a seventh cause cannot be added without showing it.
+        for code, _, template in git_lost.CAUSE_RULES:
+            marker = max((piece.strip() for piece in template.split("%s")), key=len)
+            self.assertIn(marker, out, "the demo does not show the %s cause" % code)
+        self.assertIn("git stash apply", out)
+        self.assertIn("no reflog entry", out)
+        self.assertIn("Made without a branch", out)
+
+
 class Arguments(RepoCase):
     def test_not_a_repository_exits_two(self):
         code, _ = self.run_tool(self.tmp)

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.4.1 - 2026-12-15
+
+No change to the tool. `./demo.sh` now shows every cause it can name.
+
+Changed:
+
+- The demo had two scenarios, a reset and an amend, while the README described six causes. Someone running it to see whether the tool does what it says saw a third of the answer. It now builds eight throwaway repositories: one for each of the six causes, one for a dropped stash, and one for a commit made with no branch at all, where the tool must say nothing.
+- The narration says why each one came back the way it did, including the two cases where the answer is thinner than you would like: the commit dropped in the middle of a rebase, which has no reflog entry of its own, and the commit made without a branch, which gets a sha and a command and no cause.
+
+Added:
+
+- A test that runs the whole script and checks the exit code, then checks that every cause in `CAUSE_RULES` appears in its output. The stem of each cause is taken from the rule itself, so a seventh cause cannot be added without showing it in the demo. This was worth having: the script broke three times while it grew, on a rebase that conflicted, an option `filter-branch` does not take, and a `sed` expression the shell split in half, and none of those was visible by reading it.
+- 53 tests, up from 52.
+
 ## v1.4.0 - 2026-12-15
 
 A chain of commits lost in one go now comes back from one branch command.

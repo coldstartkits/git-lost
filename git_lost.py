@@ -248,6 +248,75 @@ def describe(root, shas):
     return meta
 
 
+def own_restore(kind, sha):
+    """The command that brings this one commit back, on its own."""
+    if kind == "stash":
+        return "git stash apply %s" % sha
+    return "git branch recover/%s %s" % (sha[:8], sha)
+
+
+def parents_of(root, shas):
+    """sha -> the commits directly behind it, one git call per hundred."""
+    parents = {}
+    for start in range(0, len(shas), 100):
+        chunk = shas[start:start + 100]
+        code, out, _ = git(root, "rev-list", "--no-walk", "--parents", *chunk)
+        if code != 0:
+            continue
+        for line in out.splitlines():
+            parts = line.split()
+            if parts:
+                parents[parts[0]] = parts[1:]
+    return parents
+
+
+def mark_chains(root, rows):
+    """One branch at the top of a chain brings back everything behind it.
+
+    A branch makes the whole history behind its commit reachable, so a commit
+    that sits underneath another lost commit needs no command of its own: the
+    branch printed for the commit above it carries it back with the rest, in
+    the order it was written. Before this, a reset that dropped five commits
+    printed five branch commands and left you to run all five.
+    """
+    for row in rows:
+        row["restore"] = own_restore(row["kind"], row["sha"])
+        row["covers"] = 1
+        row["covered_by"] = None
+    commits = [row for row in rows if row["kind"] == "commit"]
+    if len(commits) < 2:
+        return
+    parents = parents_of(root, [row["sha"] for row in commits])
+    known = {row["sha"] for row in commits}
+    by_sha = {row["sha"]: row for row in commits}
+
+    def behind(sha):
+        seen, stack = set(), [sha]
+        while stack:
+            for parent in parents.get(stack.pop(), ()):
+                if parent in known and parent not in seen:
+                    seen.add(parent)
+                    stack.append(parent)
+        return seen
+
+    underneath = set()
+    for row in commits:
+        underneath |= behind(row["sha"])
+    for tip in commits:
+        if tip["sha"] in underneath:
+            continue
+        reachable = behind(tip["sha"])
+        tip["covers"] = len(reachable) + 1
+        for sha in reachable:
+            covered = by_sha[sha]
+            if covered["covered_by"] is None:
+                covered["covered_by"] = tip["sha"]
+                covered["restore"] = tip["restore"]
+                # The branch above restores it, so no second command is owed
+                # and no second warning either: the one on the branch stands.
+                covered["advice"] = None
+
+
 def find(path=".", since=None, limit=20):
     result = {"repo": None, "branch": None, "lost_commits": [], "dangling_blobs": {"count": 0, "examples": []},
               "reachable_commits": 0, "truncated": False, "counts": {}, "error": None}
@@ -289,7 +358,7 @@ def find(path=".", since=None, limit=20):
             "subject": info["subject"],
             "kind": kind,
             "reflog": logs.get(sha, [])[:2],
-            "restore": ("git stash apply %s" % sha) if kind == "stash" else ("git branch recover/%s %s" % (sha[:8], sha)),
+            "restore": own_restore(kind, sha),
             "cause": describe_cause(found),
             "evidence": ("%s: %s" % (found[0]["where"], one_line(found[0]["message"], 70)))
                         if found else None,
@@ -319,12 +388,16 @@ def find(path=".", since=None, limit=20):
 
     rows.sort(key=lambda row: row["timestamp"], reverse=True)
     rows = order_ties(root, rows)
+    mark_chains(root, rows)
     result["counts"] = {"commits": sum(1 for row in rows if row["kind"] == "commit"),
                         "stashes": sum(1 for row in rows if row["kind"] == "stash"),
                         "total": len(rows)}
     if len(rows) > limit:
         result["truncated"] = True
         rows = rows[:limit]
+        # A branch is only useful if the commit it belongs to is on screen, so
+        # the chains are worked out again over what is left.
+        mark_chains(root, rows)
     result["lost_commits"] = rows
 
     examples = []
@@ -443,10 +516,23 @@ def render_rows(rows, shared=()):
         if row.get("evidence") and row["evidence"] not in shared:
             out.append("               %s" % row["evidence"])
         out.append("      look:  git show %s" % row["short"])
-        out.append("      keep:  %s" % row["restore"])
+        if row.get("covered_by"):
+            out.append("      keep:  nothing to run; recover/%s brings it back too"
+                       % row["covered_by"][:8])
+        else:
+            out.append("      keep:  %s" % row["restore"])
+            if row.get("covers", 1) > 1:
+                out.append("             %s" % chain_note(row["covers"]))
         if row.get("advice"):
             out.append("             %s" % row["advice"])
     return out
+
+
+def chain_note(count):
+    """What the branch at the top of a dropped chain saves you from doing."""
+    if count == 2:
+        return "this one branch brings back both commits, in order"
+    return "this one branch brings back all %d commits, in order" % count
 
 
 def one_line(text, width=72):

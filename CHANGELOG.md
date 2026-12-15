@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.4.0 - 2026-12-15
+
+A chain of commits lost in one go now comes back from one branch command.
+
+Changed:
+
+- `keep:` was printed once per commit, so a `reset --hard` that dropped five commits printed five branch commands and left you to run all five, creating five refs. A branch makes the whole history behind its commit reachable, so the branch at the top of a chain restores all of it, in the order it was written. That is now what it prints: one command, with a line saying how many commits it brings back. The commits underneath it say `nothing to run` and name the branch that carries them.
+- The same holds for a rebase that dropped more than one commit, and for any other loss where the commits sit one behind another.
+- A separate loss still gets its own command. Two chains stay two commands, and the tests check both directions: the one command brings back a chain of five in order, and two unrelated losses still need two.
+- `--limit` can cut a row off the end of the list, so the chains are worked out again over the rows that are left. A `keep:` that named a branch nobody could see was worse than the five commands it replaced.
+
+Added:
+
+- `covers` and `covered_by` in the `--json` output, so a script can tell which branch brings back which commit without parsing the text.
+- Five tests, 52 in total. One runs the printed branch command for a chain of five and reads the commits behind the branch, so the claim is checked by running it rather than by comparing the line with an expected string. Another fails if a branch is printed for a commit the list does not show.
+
 ## v1.0.0 - 2026-12-13
 
 First tagged release. The tool has found lost commits since it was published; this is the point at which it became something you can pin.

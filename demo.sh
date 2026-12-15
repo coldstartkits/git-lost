@@ -57,6 +57,8 @@ echo
 echo "One line for the operation, not five, because it was one thing you did."
 echo "The line underneath it is the reflog entry the answer came from, so you"
 echo "can check it rather than take the tool's word for it."
+echo "One branch for the five commits, not five, because a branch at the top of"
+echo "a chain makes everything behind it reachable, in the order it was written."
 
 # --- one amend, the commit underneath it -------------------------------------
 new_repo amend

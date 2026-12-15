@@ -264,6 +264,29 @@ class TheRestoreCommandWorks(RepoCase):
         self.run_restore(row["restore"])
         self.assertEqual(self.git("rev-parse", "recover/%s" % row["short"]).strip(), lost)
 
+    def test_one_branch_brings_back_a_whole_dropped_chain(self):
+        """A reset that drops five commits is one command, not five.
+
+        A branch makes everything behind its commit reachable, so the branch at
+        the top of a dropped chain restores the chain in the order it was
+        written. That is a claim about what the printed line does, so this runs
+        it and then reads the commits behind the branch.
+        """
+        self.commit("base.txt", "base")
+        lost = [self.commit("f%d.txt" % number, "commit number %d" % number)
+                for number in range(1, 6)]
+        self.git("reset", "--hard", "HEAD~5")
+
+        rows = git_lost.find(self.repo)["lost_commits"]
+        self.assertEqual({row["restore"] for row in rows}, {rows[0]["restore"]},
+                         [row["restore"] for row in rows])
+        self.assertEqual(rows[0]["covers"], 5)
+        self.assertEqual([row["covered_by"] for row in rows[1:]], [rows[0]["sha"]] * 4)
+
+        self.run_restore(rows[0]["restore"])
+        back = self.git("rev-list", "recover/%s" % rows[0]["short"]).split()
+        self.assertEqual(back[:5], list(reversed(lost)))
+
     def test_the_stash_apply_command_restores_the_content(self):
         self.commit("a.txt", "base")
         with open(os.path.join(self.repo, "a.txt"), "a", encoding="utf-8") as handle:
@@ -441,6 +464,79 @@ class TheCause(RepoCase):
         self.assertEqual(causes["commit number 5"], "a reset moved main off it")
         self.assertEqual(causes["commit number 1"],
                          "it was in the history the reset replaced")
+
+class OneBranchPerChain(RepoCase):
+    """A dropped chain is one branch command, and a separate loss is not.
+
+    Printing five branches for one reset asks you to run five commands and
+    leaves five refs behind, when one branch at the top of the chain brings
+    back all of it. The other half of that claim is that two losses that are
+    not one chain stay two commands, so the tests below check both.
+    """
+
+    def run_restore(self, command):
+        done = subprocess.run(shlex.split(command), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_text_prints_one_branch_for_a_dropped_chain(self):
+        self.commit("base.txt", "base")
+        for number in range(1, 6):
+            self.commit("f%d.txt" % number, "commit number %d" % number)
+        self.git("reset", "--hard", "HEAD~5")
+
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("git branch recover/"), 1, out)
+        self.assertIn("this one branch brings back all 5 commits, in order", out)
+        self.assertEqual(out.count("nothing to run;"), 4, out)
+
+    def test_a_separate_loss_still_gets_its_own_branch(self):
+        self.commit("base.txt", "base")
+        self.commit("f1.txt", "reset away one")
+        self.commit("f2.txt", "reset away two")
+        self.git("reset", "--hard", "HEAD~2")
+        self.git("checkout", "-q", "-b", "feature")
+        branch_work = self.commit("feature.txt", "work on a branch I deleted")
+        self.git("checkout", "-q", "main")
+        self.git("branch", "-D", "feature")
+
+        rows = git_lost.find(self.repo)["lost_commits"]
+        commands = {row["restore"] for row in rows}
+        self.assertEqual(len(commands), 2, [row["restore"] for row in rows])
+        for command in commands:
+            self.run_restore(command)
+        self.assertIn(branch_work, self.git("rev-list", "--all").split())
+        self.assertEqual(len(self.git("branch", "--list", "recover/*").splitlines()), 2)
+
+    def test_a_branch_is_never_printed_for_a_commit_that_was_cut_from_the_list(self):
+        # A clock that ran backwards puts the parent above its own child, so
+        # --limit can cut away the commit a branch was going to be printed for.
+        # A branch for a commit nobody can see is worse than no branch, so the
+        # chains are worked out again over the rows that survived.
+        self.commit("base.txt", "base", date=OLD)
+        self.commit("f1.txt", "the one above", date=RECENT)
+        self.commit("f2.txt", "the one below", date=OLD)
+        self.git("reset", "--hard", "HEAD~2")
+
+        code, out = self.run_tool(self.repo, "--limit", "1")
+        self.assertIn("the one above", out)
+        self.assertNotIn("the one below", out)
+        self.assertNotIn("nothing to run", out)
+        self.assertEqual(out.count("git branch recover/"), 1, out)
+
+    def test_the_json_says_which_branch_covers_which_commit(self):
+        self.commit("base.txt", "base")
+        self.commit("f1.txt", "one")
+        self.commit("f2.txt", "two")
+        self.git("reset", "--hard", "HEAD~2")
+
+        rows = git_lost.find(self.repo)["lost_commits"]
+        self.assertEqual(rows[0]["covers"], 2)
+        self.assertIsNone(rows[0]["covered_by"])
+        self.assertEqual(rows[1]["covered_by"], rows[0]["sha"])
+        self.assertEqual(rows[1]["restore"], rows[0]["restore"])
+
 
 LABELS = ("still in your reflog:", "lost by:", "look:", "keep:",
           "put it back where it was:", "one operation dropped all of these:")

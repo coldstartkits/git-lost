@@ -163,3 +163,21 @@ Added:
 - Two tests: the repository holds exactly one Python file, and every import in it is in the standard library. A third-party import would only have shown up when someone ran the tool on a machine without that package. The import check skips itself on Python before 3.10, where `sys.stdlib_module_names` does not exist, and CI runs 3.12 as well.
 
 - 46 tests, up from 44.
+
+## v1.3.0 - 2026-12-14
+
+The commit made on a detached HEAD now gets a cause too.
+
+Added:
+
+- A sixth cause: a checkout that left a commit behind. When HEAD is detached, the HEAD reflog records the sha it moved off, so "checkout: moving from <sha> to main" names the commit exactly. This is the most common way work is lost that had no explanation before: you check out a branch to look at something, commit on the detached HEAD, then check out again.
+
+- Advice that fits it: no branch ever held the commit, so the recover branch the tool prints is the only thing that will keep it.
+
+Changed:
+
+- The test that asserted a detached-HEAD commit gets no cause now asserts the cause. The case that still gets no cause is a commit that was never in any reflog at all, which the suite now builds by creating a ref, deleting it again, and checking the tool stays silent.
+
+- Teeth checked by breaking the checkout pattern: the new test fails.
+
+- 47 tests, up from 46.

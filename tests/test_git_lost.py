@@ -316,11 +316,24 @@ class TheCause(RepoCase):
         # all the reflog can say, so that is all the tool says.
         self.assertEqual(self.cause_of(dropped), "it was in the history the rebase replaced")
 
-    def test_a_commit_lost_without_a_reflog_entry_gets_no_cause(self):
+    def test_a_commit_made_on_a_detached_head_is_named(self):
+        # The checkout that leaves it is in the HEAD reflog with the sha it
+        # moved off, so this is a fact rather than an inference.
         self.commit("a.txt", "on main")
         self.git("checkout", "-q", "--detach")
         orphan = self.commit("b.txt", "made on a detached head")
         self.git("checkout", "-q", "main")
+        self.assertEqual(self.cause_of(orphan), "a checkout left it behind")
+
+    def test_a_commit_with_no_reflog_entry_gets_no_cause(self):
+        # A ref created and deleted again leaves the commit unreachable and
+        # leaves no reflog entry anywhere, which is the case the tool must stay
+        # silent about.
+        self.commit("a.txt", "on main")
+        tree = self.git("rev-parse", "HEAD^{tree}").strip()
+        orphan = self.git("commit-tree", tree, "-m", "made without a branch").strip()
+        self.git("update-ref", "refs/heads/temp", orphan)
+        self.git("update-ref", "-d", "refs/heads/temp")
         self.assertEqual(self.cause_of(orphan), None)
 
     def test_the_cause_is_printed_above_the_command(self):

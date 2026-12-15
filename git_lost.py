@@ -105,6 +105,10 @@ CAUSE_RULES = [
      "%s was force-moved off it"),
     ("rewrite", re.compile(r"^filter-branch:|^filter-repo:"),
      "a history rewrite of %s dropped it"),
+    # A checkout records the sha it moved off only when HEAD was detached,
+    # which is exactly the case where the commit was never on a branch.
+    ("checkout", re.compile(r"^checkout: moving from [0-9a-f]{7,40} to "),
+     "a checkout left it behind"),
 ]
 
 # What to do about it, once the reflog has said which operation it was. The
@@ -121,6 +125,8 @@ CAUSE_ADVICE = {
              "(this moves {ref} and drops whatever it points at now)",
     "rewrite": "nothing points at it any more, so the next prune takes it; "
                "the branch above is what keeps it",
+    "checkout": "it was on a detached HEAD, so no branch ever held it; "
+                "the branch above is the only thing that will keep it",
 }
 
 
@@ -183,7 +189,7 @@ def describe_cause(causes):
              "force": "a force-move", "rewrite": "a history rewrite"}
     first = causes[0]
     template = next(text for code, _, text in CAUSE_RULES if code == first["code"])
-    sentence = template % first["ref"]
+    sentence = template % first["ref"] if "%s" in template else template
     codes = []
     for cause in causes:
         if cause["code"] not in codes:

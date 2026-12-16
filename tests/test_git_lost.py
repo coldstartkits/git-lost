@@ -821,6 +821,63 @@ class TheAdviceWhenYouHaveMoved(RepoCase):
         self.assertIn("a line the amend added", self.run_command(self.command_after(out, "see what changed in the amend:")))
 
 
+class TheHeader(RepoCase):
+    """The header exists to say where you are.
+
+    A bare repository has no work tree for --show-toplevel to name, so the tool
+    printed the "." it was handed: it declined to answer the one question the
+    first line is for.
+    """
+
+    def test_a_bare_repository_is_named_by_its_path(self):
+        self.commit("a.txt", "first")
+        self.commit("a.txt", "second")
+        bare = os.path.join(self.tmp, "bare.git")
+        subprocess.run(["git", "clone", "-q", "--bare", self.repo, bare], env=ENV,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        # the bare clone has main at the newest commit; move it back so the
+        # header is printed over a repository with something in it
+        subprocess.run(["git", "-C", bare, "update-ref", "refs/heads/main", "HEAD~1"],
+                       env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        # the case that broke: you are standing in the bare repository
+        here = os.getcwd()
+        os.chdir(bare)
+        try:
+            code, out = self.run_tool()
+        finally:
+            os.chdir(here)
+        self.assertEqual(code, 1, out)
+        self.assertIn("git-lost: %s (main)" % bare, out)
+
+
+class TheTreeState(RepoCase):
+    """A reset --hard takes uncommitted work with it, and nothing brings it back.
+
+    The tool can see the tree when it scans and the reader runs the command
+    later, from a tree the tool cannot see, so the warning has to be printed
+    when there is something to warn about.
+    """
+
+    def lose_one_with_a_dirty_tree(self):
+        self.commit("a.txt", "first")
+        self.commit("a.txt", "second")
+        self.git("reset", "--hard", "HEAD~1")
+
+    def test_uncommitted_work_is_named_when_the_tree_has_some(self):
+        self.lose_one_with_a_dirty_tree()
+        with open(os.path.join(self.repo, "notes.txt"), "w", encoding="utf-8") as handle:
+            handle.write("half-written\n")
+        code, out = self.run_tool(self.repo)
+        self.assertIn("and the uncommitted changes in your tree right now", out)
+
+    def test_a_clean_tree_gets_no_such_warning(self):
+        self.lose_one_with_a_dirty_tree()
+        code, out = self.run_tool(self.repo)
+        self.assertIn("put it back where it was: git reset --hard", out)
+        self.assertNotIn("uncommitted changes", out)
+
+
 class Arguments(RepoCase):
     def test_not_a_repository_exits_two(self):
         code, _ = self.run_tool(self.tmp)

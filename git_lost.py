@@ -14,6 +14,7 @@ read the repository or a bad argument.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -65,10 +66,22 @@ def repo_state(path):
     if code != 0:
         raise GitProblem("%s is not a git repository" % path)
     code, out, _ = git(path, "rev-parse", "--show-toplevel")
-    root = out.strip() or path
+    root = out.strip()
+    if not root:
+        # A bare repository has no work tree for --show-toplevel to name, and
+        # the header exists to say where you are, so it names the repository
+        # itself rather than printing the "." it was handed.
+        code, out, _ = git(path, "rev-parse", "--absolute-git-dir")
+        root = out.strip() if code == 0 and out.strip() else os.path.abspath(path)
     code, out, _ = git(root, "rev-parse", "--abbrev-ref", "HEAD")
     branch = out.strip() if code == 0 and out.strip() else "(no commits yet)"
     return root, branch
+
+
+def tree_is_dirty(root):
+    """Uncommitted work in the tree, which a reset --hard would take with it."""
+    code, out, _ = git(root, "status", "--porcelain")
+    return code == 0 and bool(out.strip())
 
 
 def reachable(root):
@@ -363,6 +376,7 @@ def find(path=".", since=None, limit=20):
     commits = [sha for sha in commits if sha not in alive]
     meta = describe(root, commits)
     behind = lost_graph(root, commits)
+    dirty = tree_is_dirty(root)
 
     rows = []
     for sha in commits:
@@ -381,6 +395,14 @@ def find(path=".", since=None, limit=20):
             advice = CAUSE_ADVICE.get(found[0]["code"])
             if advice:
                 advice = advice.format(short=sha[:8], ref=found[0]["ref"])
+            if found[0]["code"] == "reset" and found[0]["ref"] == branch and dirty:
+                # The tree state is read now and the command is run later. A
+                # reset --hard takes uncommitted work with it, and uncommitted
+                # work is the one thing this tool cannot bring back.
+                advice = advice.replace(
+                    "   (this also drops every commit you made after it)",
+                    "   (this also drops every commit you made after it, and the "
+                    "uncommitted changes in your tree right now)")
             if found[0]["code"] == "reset" and found[0]["ref"] != branch:
                 # A reset puts the branch you are standing on back, so it only
                 # restores the right one if you are still there. Run from

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.4.4 - 2026-12-16
+
+Two more places where the tool read one state and the reader runs the command in another.
+
+Fixed:
+
+- A bare repository printed `git-lost: . (main)`. A bare repository has no work tree for `--show-toplevel` to name, so the tool printed the argument it was handed, which is `.` when you are standing in the repository. The header exists to say where you are, so it now names the repository itself. The test clones a bare repository, moves its branch back so there is something to report, and runs the tool from inside it.
+- A reset's warning said it drops every commit you made after it, and stopped there. `git reset --hard` also takes the uncommitted changes in your working tree, and uncommitted work is the one thing this tool says it cannot bring back. When the tree had uncommitted changes at the time of the scan, the warning now says so. The tests check both directions: with a dirty tree the line is there, with a clean one it is not.
+- The branch-qualified reset advice does not carry that warning, because `git branch -f` touches no working tree.
+
+Added:
+
+- 61 tests, up from 58.
+
 ## v1.4.3 - 2026-12-16
 
 The advice now names the branch it means, instead of assuming you have not moved.

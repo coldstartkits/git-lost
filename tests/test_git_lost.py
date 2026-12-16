@@ -365,7 +365,7 @@ class TheCause(RepoCase):
         code, out = self.run_tool(self.repo)
         self.assertEqual(code, 1)
         self.assertIn("lost by: main was amended on top of it", out)
-        self.assertIn("git diff %s HEAD" % lost[:8], out)
+        self.assertIn("git diff %s main" % lost[:8], out)
 
     def test_a_rebase_advice_does_not_tell_you_to_reapply_blindly(self):
         self.commit("a.txt", "first")
@@ -765,6 +765,60 @@ class Since(RepoCase):
         code, out = self.run_tool(self.repo)
         self.assertIn("this one branch brings back both commits, in order", out)
         self.assertNotIn("--since", out)
+
+
+class TheAdviceWhenYouHaveMoved(RepoCase):
+    """The advice is read later, from wherever you happen to be standing.
+
+    Both lines assumed you had not moved: a reset's `git reset --hard` moves
+    whichever branch you are on now, which is the wrong one as soon as you
+    switch, and an amend's `git diff <sha> HEAD` compares against whatever you
+    are on rather than the branch the amend happened on. The first one is the
+    dangerous one, because running it drops the tip of a branch that had
+    nothing to do with the loss.
+    """
+
+    def command_after(self, out, label):
+        line = [line for line in out.splitlines() if label in line][0]
+        return line.split(label, 1)[1].split("   (")[0].strip()
+
+    def run_command(self, command):
+        done = subprocess.run(shlex.split(command), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_a_reset_is_undone_on_the_branch_that_was_reset(self):
+        self.commit("a.txt", "base")
+        self.git("checkout", "-q", "-b", "work")
+        lost = self.commit("b.txt", "the work I want back")
+        self.git("reset", "--hard", "HEAD~1")
+        self.git("checkout", "-q", "main")
+        main_before = self.git("rev-parse", "main").strip()
+
+        code, out = self.run_tool(self.repo)
+        self.assertNotIn("git reset --hard %s" % lost[:8], out)
+        self.assertIn("git branch -f work %s" % lost[:8], out)
+        self.assertIn("you are on main, so a reset here would move the wrong branch", out)
+
+        self.run_command(self.command_after(out, "put work back where it was:"))
+        self.assertEqual(self.git("rev-parse", "work").strip(), lost)
+        self.assertEqual(self.git("rev-parse", "main").strip(), main_before)
+
+    def test_an_amend_is_diffed_against_the_branch_it_happened_on(self):
+        self.commit("a.txt", "base")
+        self.git("checkout", "-q", "-b", "work")
+        self.commit("b.txt", "draft the conclusion")
+        lost = self.git("rev-parse", "HEAD").strip()
+        with open(os.path.join(self.repo, "b.txt"), "a", encoding="utf-8") as handle:
+            handle.write("a line the amend added\n")
+        self.git("add", "b.txt")
+        self.git("commit", "-q", "--amend", "-m", "draft the conclusion, revised", date=RECENT)
+        self.git("checkout", "-q", "main")
+
+        code, out = self.run_tool(self.repo)
+        self.assertIn("git diff %s work" % lost[:8], out)
+        self.assertIn("a line the amend added", self.run_command(self.command_after(out, "see what changed in the amend:")))
 
 
 class Arguments(RepoCase):

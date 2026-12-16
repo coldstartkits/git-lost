@@ -118,7 +118,9 @@ CAUSE_RULES = [
 CAUSE_ADVICE = {
     "reset": "put it back where it was: git reset --hard {short}   "
              "(this also drops every commit you made after it)",
-    "amend": "see what changed in the amend: git diff {short} HEAD",
+    # The branch the amend happened on, not HEAD: by the time you read this you
+    # may have moved, and HEAD would then show someone else's changes.
+    "amend": "see what changed in the amend: git diff {short} {ref}",
     "rebase": "a rebase usually replays the commit as a new one, so check "
               "git show {short} against your history before you reapply it",
     "force": "put the branch back: git branch -f {ref} {short}   "
@@ -178,6 +180,10 @@ def loss_causes(sequence):
                         "message": message,
                     })
                     break
+    # The same operation lands in HEAD's reflog and the branch's. The branch is
+    # the one you can name in a command, so it is the one the advice uses.
+    for causes in found.values():
+        causes.sort(key=lambda cause: cause["ref"] == "HEAD")
     return found
 
 
@@ -248,6 +254,15 @@ def describe(root, shas):
                 meta[sha] = {"sha": sha, "when": int(when), "author": author,
                              "subject": subject, "parents": len(parents.split())}
     return meta
+
+
+def where_you_are(branch):
+    """How to describe HEAD when the advice has to warn about it."""
+    if branch == "HEAD":
+        return "a detached HEAD"
+    if branch.startswith("("):
+        return branch
+    return branch
 
 
 def own_restore(kind, sha):
@@ -366,6 +381,16 @@ def find(path=".", since=None, limit=20):
             advice = CAUSE_ADVICE.get(found[0]["code"])
             if advice:
                 advice = advice.format(short=sha[:8], ref=found[0]["ref"])
+            if found[0]["code"] == "reset" and found[0]["ref"] != branch:
+                # A reset puts the branch you are standing on back, so it only
+                # restores the right one if you are still there. Run from
+                # anywhere else it moves the wrong branch and drops its tip,
+                # which is the loss this tool exists to undo.
+                advice = ("put %s back where it was: git branch -f %s %s   "
+                          "(you are on %s, so a reset here would move the wrong branch; "
+                          "this moves %s and drops what it points at now)"
+                          % (found[0]["ref"], found[0]["ref"], sha[:8], where_you_are(branch),
+                             found[0]["ref"]))
         rows.append({
             "sha": sha,
             "short": sha[:8],

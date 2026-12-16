@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.4.3 - 2026-12-16
+
+The advice now names the branch it means, instead of assuming you have not moved.
+
+Fixed:
+
+- A reset's advice was `git reset --hard <sha>`, which resets whichever branch you are standing on. The reflog says which branch was reset, so if you have switched since, that line moves the wrong branch and drops its tip, which is exactly the loss the tool exists to undo. It now prints `git branch -f <the branch that was reset> <sha>` and says why, and keeps the reset form when you are still on that branch. The test resets a branch, switches to another, runs the printed line and checks the right branch came back and the other one did not move.
+- An amend's advice was `git diff <sha> HEAD`, which compares against whatever you are on now. It now diffs against the branch the amend happened on, so the answer is the amend's change rather than someone else's. The test amends on one branch, switches to another, runs the printed line and checks the line the amend added is in its output.
+- The same operation lands in HEAD's reflog and in the branch's, and the tool took whichever came first. It now prefers the branch, because a branch is what a command can name: the cause reads `work was amended on top of it` rather than `HEAD was amended on top of it`, and the advice has something to point at.
+
+Added:
+
+- 58 tests, up from 56.
+
 ## v1.4.2 - 2026-12-16
 
 Two places where a printed command said less than the truth.

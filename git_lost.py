@@ -236,15 +236,17 @@ def describe(root, shas):
     for start in range(0, len(shas), 100):
         chunk = shas[start:start + 100]
         code, out, _ = git_stdin(root, "log", "--no-walk", "--stdin",
-                           "--format=%H" + FIELD + "%ct" + FIELD + "%an" + FIELD + "%s",
+                           "--format=%H" + FIELD + "%ct" + FIELD + "%an" + FIELD + "%s"
+                           + FIELD + "%p",
                            input_text="\n".join(chunk) + "\n")
         if code != 0:
             continue
         for line in out.splitlines():
             parts = line.split(FIELD)
-            if len(parts) == 4:
-                sha, when, author, subject = parts
-                meta[sha] = {"sha": sha, "when": int(when), "author": author, "subject": subject}
+            if len(parts) == 5:
+                sha, when, author, subject, parents = parts
+                meta[sha] = {"sha": sha, "when": int(when), "author": author,
+                             "subject": subject, "parents": len(parents.split())}
     return meta
 
 
@@ -270,7 +272,31 @@ def parents_of(root, shas):
     return parents
 
 
-def mark_chains(root, rows):
+def lost_graph(root, shas):
+    """A function from a commit to the lost commits behind it.
+
+    The graph is built over every commit the scan found, not over the ones that
+    are about to be printed, because a branch brings back the whole history
+    behind it whether or not --since shows that history. Counting only the
+    rows on screen would say "brings back both" for a command that restores
+    five.
+    """
+    parents = parents_of(root, shas)
+    known = set(shas)
+
+    def behind(sha):
+        seen, stack = set(), [sha]
+        while stack:
+            for parent in parents.get(stack.pop(), ()):
+                if parent in known and parent not in seen:
+                    seen.add(parent)
+                    stack.append(parent)
+        return seen
+
+    return behind
+
+
+def mark_chains(rows, behind):
     """One branch at the top of a chain brings back everything behind it.
 
     A branch makes the whole history behind its commit reachable, so a commit
@@ -283,22 +309,11 @@ def mark_chains(root, rows):
         row["restore"] = own_restore(row["kind"], row["sha"])
         row["covers"] = 1
         row["covered_by"] = None
+        row["hidden"] = 0
     commits = [row for row in rows if row["kind"] == "commit"]
-    if len(commits) < 2:
+    if not commits:
         return
-    parents = parents_of(root, [row["sha"] for row in commits])
-    known = {row["sha"] for row in commits}
     by_sha = {row["sha"]: row for row in commits}
-
-    def behind(sha):
-        seen, stack = set(), [sha]
-        while stack:
-            for parent in parents.get(stack.pop(), ()):
-                if parent in known and parent not in seen:
-                    seen.add(parent)
-                    stack.append(parent)
-        return seen
-
     underneath = set()
     for row in commits:
         underneath |= behind(row["sha"])
@@ -307,9 +322,10 @@ def mark_chains(root, rows):
             continue
         reachable = behind(tip["sha"])
         tip["covers"] = len(reachable) + 1
+        tip["hidden"] = len([sha for sha in reachable if sha not in by_sha])
         for sha in reachable:
-            covered = by_sha[sha]
-            if covered["covered_by"] is None:
+            covered = by_sha.get(sha)
+            if covered is not None and covered["covered_by"] is None:
                 covered["covered_by"] = tip["sha"]
                 covered["restore"] = tip["restore"]
                 # The branch above restores it, so no second command is owed
@@ -331,6 +347,7 @@ def find(path=".", since=None, limit=20):
 
     commits = [sha for sha in commits if sha not in alive]
     meta = describe(root, commits)
+    behind = lost_graph(root, commits)
 
     rows = []
     for sha in commits:
@@ -357,6 +374,7 @@ def find(path=".", since=None, limit=20):
             "author": info["author"],
             "subject": info["subject"],
             "kind": kind,
+            "merge": info.get("parents", 0) > 1,
             "reflog": logs.get(sha, [])[:2],
             "restore": own_restore(kind, sha),
             "cause": describe_cause(found),
@@ -388,16 +406,19 @@ def find(path=".", since=None, limit=20):
 
     rows.sort(key=lambda row: row["timestamp"], reverse=True)
     rows = order_ties(root, rows)
-    mark_chains(root, rows)
     result["counts"] = {"commits": sum(1 for row in rows if row["kind"] == "commit"),
                         "stashes": sum(1 for row in rows if row["kind"] == "stash"),
                         "total": len(rows)}
     if len(rows) > limit:
         result["truncated"] = True
         rows = rows[:limit]
-        # A branch is only useful if the commit it belongs to is on screen, so
-        # the chains are worked out again over what is left.
-        mark_chains(root, rows)
+    # Worked out over the rows that are actually shown, because a branch for a
+    # commit nobody can see is worse than no branch, but counted over every
+    # lost commit, because the branch restores the ones --since hides too.
+    mark_chains(rows, behind)
+    if since is None:
+        for row in rows:
+            row["hidden"] = 0
     result["lost_commits"] = rows
 
     examples = []
@@ -515,24 +536,36 @@ def render_rows(rows, shared=()):
             out.append("      lost by: %s" % row["cause"])
         if row.get("evidence") and row["evidence"] not in shared:
             out.append("               %s" % row["evidence"])
-        out.append("      look:  git show %s" % row["short"])
+        if row.get("merge"):
+            # git show prints no diff for a merge, so the plain command would
+            # show a message and nothing else.
+            out.append("      look:  git show --stat %s" % row["short"])
+            out.append("             a merge, so plain git show prints no diff; --stat shows what came in")
+        else:
+            out.append("      look:  git show %s" % row["short"])
         if row.get("covered_by"):
             out.append("      keep:  nothing to run; recover/%s brings it back too"
                        % row["covered_by"][:8])
         else:
             out.append("      keep:  %s" % row["restore"])
             if row.get("covers", 1) > 1:
-                out.append("             %s" % chain_note(row["covers"]))
+                out.append("             %s" % chain_note(row["covers"], row.get("hidden", 0)))
         if row.get("advice"):
             out.append("             %s" % row["advice"])
     return out
 
 
-def chain_note(count):
+def chain_note(count, hidden=0):
     """What the branch at the top of a dropped chain saves you from doing."""
     if count == 2:
-        return "this one branch brings back both commits, in order"
-    return "this one branch brings back all %d commits, in order" % count
+        note = "this one branch brings back both commits, in order"
+    else:
+        note = "this one branch brings back all %d commits, in order" % count
+    if hidden == 1:
+        note += ", and one of them is older than --since"
+    elif hidden:
+        note += ", and %d of them are older than --since" % hidden
+    return note
 
 
 def one_line(text, width=72):

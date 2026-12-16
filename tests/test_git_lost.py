@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import git_lost  # noqa: E402
@@ -687,6 +687,84 @@ class TheDemo(RepoCase):
         self.assertIn("git stash apply", out)
         self.assertIn("no reflog entry", out)
         self.assertIn("Made without a branch", out)
+
+
+class TheLookCommand(RepoCase):
+    """`look:` is supposed to show you the commit. For a merge, git shows nothing.
+
+    git show prints no diff for a merge commit, so the plain command would print
+    the message and no changes at all, which reads as an empty commit. The test
+    runs the printed command and checks the work the merge brought in is in its
+    output, then checks the plain command really does not show it.
+    """
+
+    def test_a_merge_gets_a_look_command_that_shows_something(self):
+        self.commit("a.txt", "base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit("b.txt", "feature work")
+        self.git("checkout", "-q", "main")
+        self.commit("c.txt", "main work")
+        self.git("merge", "-q", "--no-ff", "feature", "-m", "Merge the feature branch")
+        self.git("reset", "--hard", "HEAD~1")
+
+        row = git_lost.find(self.repo)["lost_commits"][0]
+        self.assertTrue(row["merge"], row)
+        code, out = self.run_tool(self.repo)
+        look = [line.split("look:", 1)[1].strip() for line in out.splitlines()
+                if line.strip().startswith("look:")][0]
+        done = subprocess.run(shlex.split(look), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("b.txt", done.stdout)
+
+        plain = subprocess.run(["git", "-C", self.repo, "show", row["sha"]], env=ENV,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertNotIn("b.txt", plain.stdout)
+
+
+class Since(RepoCase):
+    """--since narrows what is listed. The branch command still restores the rest.
+
+    Counting only the rows on screen said "brings back both" for a command that
+    restored five, so someone looking at recent damage would have got three
+    older commits back without being told. The count is over every lost commit,
+    and the note says how many of them are outside the window.
+    """
+
+    def stamp(self, hours_ago):
+        when = datetime.now(timezone.utc) - timedelta(hours=hours_ago)
+        return when.strftime("%Y-%m-%dT%H:%M:%S+0000")
+
+    def test_since_counts_the_commits_the_branch_actually_brings_back(self):
+        self.commit("base.txt", "base", date=self.stamp(800))
+        for number in range(1, 4):
+            self.commit("old%d.txt" % number, "old %d" % number, date=self.stamp(700))
+        for number in range(4, 6):
+            self.commit("new%d.txt" % number, "new %d" % number, date=self.stamp(1))
+        self.git("reset", "--hard", "HEAD~5")
+
+        code, out = self.run_tool(self.repo, "--since", "1d")
+        self.assertEqual(code, 1)
+        self.assertNotIn("old 1", out)
+        self.assertIn("this one branch brings back all 5 commits, in order, and 3 of them "
+                      "are older than --since", out)
+
+        command = [line.split("keep:", 1)[1].strip() for line in out.splitlines()
+                   if line.strip().startswith("keep:  git branch")][0]
+        done = subprocess.run(shlex.split(command), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        # base plus the five commits the branch really brings back
+        self.assertEqual(self.git("rev-list", "--count", command.split()[2]).strip(), "6")
+
+    def test_without_since_the_note_does_not_mention_the_window(self):
+        self.commit("base.txt", "base")
+        self.commit("f1.txt", "one")
+        self.commit("f2.txt", "two")
+        self.git("reset", "--hard", "HEAD~2")
+        code, out = self.run_tool(self.repo)
+        self.assertIn("this one branch brings back both commits, in order", out)
+        self.assertNotIn("--since", out)
 
 
 class Arguments(RepoCase):

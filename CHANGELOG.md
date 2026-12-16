@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.4.2 - 2026-12-16
+
+Two places where a printed command said less than the truth.
+
+Fixed:
+
+- `look:` was `git show <sha>` for every commit. git prints no diff for a merge, so on a merge that command showed the message and none of the work the merge brought in, which reads as an empty commit. A merge now gets `git show --stat <sha>`, with a line saying why. The test runs the printed command and checks the file the merge brought in appears in its output, then checks the plain command does not show it.
+- `--since` narrows the list, but the branch command it prints restores the whole chain behind that commit. Counting only the rows on screen said "brings back both commits" for a command that restored five, so someone looking at the last day of damage would have got three older commits back without being told. The count is now over every lost commit, and the note says how many of them are older than the window. The test runs the printed branch and counts what it actually restores.
+- A chain is worked out over the rows that are shown, so a branch is still never printed for a commit `--limit` or `--since` has hidden; only the count looks past them.
+
+Added:
+
+- `merge` in the `--json` output.
+- 56 tests, up from 53.
+
 ## v1.4.1 - 2026-12-15
 
 No change to the tool. `./demo.sh` now shows every cause it can name.

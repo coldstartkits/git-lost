@@ -103,7 +103,7 @@ A group of them lose commits each of the six named ways, or the cases that must 
 
 A few cover the places where a printed command once said less than the truth: a merge's `look:` command has to show what came in, `--since` has to count the commits its branch really restores, and both are checked by running the line rather than reading it. Some move the ground under the advice, because it is read later and from somewhere else: they reset a branch and switch away, amend a branch and switch away, then run the printed line and check it did the right thing to the right branch, and they check that a reset's warning mentions the uncommitted work in the tree when there is some. One checks that a bare repository is named by its own path. One runs `./demo.sh` and checks that every cause the tool can name is in its output, taken from the rules themselves, so a seventh cause cannot be added without showing it.
 
-The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration.
+The tool's whole claim is that the line it prints is the line that gets the work back, so a test that only compares that line with an expected string would pass on a line that does not work. Needs `git` on PATH; the tests set their own git identity, so they do not depend on your configuration. If you are changing the tool, `CONTRIBUTING.md` says what a change has to come with.
 
 Requires Python 3.8 or newer and `git`. No dependencies, no build step.
 

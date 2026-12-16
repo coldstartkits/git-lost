@@ -162,6 +162,19 @@ class LostCommits(RepoCase):
         self.assertIn("4 commits", out)
         self.assertIn("showing the newest 2", out)
 
+    def test_the_default_limit_shows_the_newest_twenty(self):
+        """The README says a reset that dropped fifty commits shows the newest
+        twenty. That is the default --limit, and nothing checked it: the
+        truncation tests all pass a limit of their own."""
+        self.commit("base.txt", "base")
+        for number in range(25):
+            self.commit("f%d.txt" % number, "commit %d" % number)
+        self.git("reset", "--hard", "HEAD~25")
+        code, out = self.run_tool(self.repo)
+        self.assertEqual(code, 1)
+        self.assertIn("25 commits", out)
+        self.assertIn("showing the newest 20", out)
+
     def test_since_keeps_recent_and_drops_old(self):
         self.commit("a.txt", "base", date=OLD)
         old_loss = self.commit("a.txt", "lost last month", date=OLD)

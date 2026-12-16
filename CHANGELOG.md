@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.4.5 - 2026-12-16
+
+No change to the tool. Two things the README claimed and nothing checked.
+
+Fixed:
+
+- The tests section counted its own groups: "fifteen of them lose commits each of the six named ways", "five of them run the restore command". The first was already wrong, by one, after the tests were reorganised. A count like that is a claim a reader can check and no test will catch, so the counts are gone and the section says what the tests prove instead. The total is still there, and still checked.
+- The first screen promises that a reset which dropped fifty commits shows the newest twenty. That is the default `--limit`, and every truncation test passed a limit of its own, so nothing checked it. A test now drops twenty-five commits with no `--limit` and checks both numbers in the output.
+
+Added:
+
+- 62 tests, up from 61.
+
 ## v1.4.4 - 2026-12-16
 
 Two more places where the tool read one state and the reader runs the command in another.

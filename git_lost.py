@@ -421,7 +421,10 @@ def find(path=".", since=None, limit=20):
             "author": info["author"],
             "subject": info["subject"],
             "kind": kind,
-            "merge": info.get("parents", 0) > 1,
+            # A stash commit has two or three parents too, but it is not a
+            # merge: calling it one in the JSON would be wrong as well as
+            # confusing in the text.
+            "merge": kind == "commit" and info.get("parents", 0) > 1,
             "reflog": logs.get(sha, [])[:2],
             "restore": own_restore(kind, sha),
             "cause": describe_cause(found),
@@ -583,7 +586,12 @@ def render_rows(rows, shared=()):
             out.append("      lost by: %s" % row["cause"])
         if row.get("evidence") and row["evidence"] not in shared:
             out.append("               %s" % row["evidence"])
-        if row.get("merge"):
+        if row["kind"] == "stash":
+            # git show on a stash prints a combined diff of the tree and the
+            # index, which is not the change anyone wants to read.
+            out.append("      look:  git stash show --patch %s" % row["short"])
+            out.append("             it is a stash, so git show prints a combined diff; this shows the change")
+        elif row.get("merge"):
             # git show prints no diff for a merge, so the plain command would
             # show a message and nothing else.
             out.append("      look:  git show --stat %s" % row["short"])

@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.4.6 - 2026-12-17
+
+A dropped stash was described as a merge.
+
+Fixed:
+
+- A stash commit has two or three parents, and the `look:` line was chosen from the parent count, so a dropped stash got the merge treatment: `git show --stat`, and the explanation "a merge, so plain git show prints no diff". It is not a merge and that sentence is not true of a stash: `git show` on one prints a combined diff of the tree and the index, which is not the change anyone wants to read. A stash now gets `git stash show --patch <sha>`, which shows the change itself. The test runs the printed command and checks the added line is in its output and that no combined diff is.
+- `merge` in the `--json` output was true for every stash for the same reason. It is now true only for a commit with more than one parent.
+
+Added:
+
+- 63 tests, up from 62.
+
 ## v1.4.5 - 2026-12-16
 
 No change to the tool. Two things the README claimed and nothing checked.

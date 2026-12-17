@@ -735,6 +735,38 @@ class TheLookCommand(RepoCase):
         self.assertNotIn("b.txt", plain.stdout)
 
 
+class TheStashLookCommand(RepoCase):
+    """A stash commit has two or three parents, but it is not a merge.
+
+    Reading the parent count alone labelled a dropped stash a merge and told
+    the reader that plain git show prints no diff, which is not true of a
+    stash: it prints a combined diff of the tree and the index, which is not
+    the change anyone wants to read. The test runs the printed command and
+    checks it shows the change itself.
+    """
+
+    def test_a_stash_gets_a_look_command_that_shows_the_change(self):
+        self.commit("a.txt", "base")
+        with open(os.path.join(self.repo, "a.txt"), "a", encoding="utf-8") as handle:
+            handle.write("the paragraph I was not sure about\n")
+        self.git("stash", "push", "-q", "-m", "the paragraph I was not sure about")
+        self.git("stash", "drop", "-q")
+
+        row = git_lost.find(self.repo)["lost_commits"][0]
+        self.assertEqual(row["kind"], "stash")
+        self.assertFalse(row["merge"], row)
+
+        code, out = self.run_tool(self.repo)
+        self.assertNotIn("a merge, so plain git show", out)
+        look = [line.split("look:", 1)[1].strip() for line in out.splitlines()
+                if line.strip().startswith("look:")][0]
+        done = subprocess.run(shlex.split(look), cwd=self.repo, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("+the paragraph I was not sure about", done.stdout)
+        self.assertNotIn("diff --cc", done.stdout)
+
+
 class Since(RepoCase):
     """--since narrows what is listed. The branch command still restores the rest.
 
